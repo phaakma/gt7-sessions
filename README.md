@@ -1,0 +1,70 @@
+# GT7 Session Analysis: reference
+
+Reference material moved out of [AGENTS.md](AGENTS.md) so it isn't loaded into every prompt. Read it when building a line map, using the replay app, or adding a circuit.
+
+## Folder layout
+```
+gt7-sessions/
+├── AGENTS.md          ← standing instructions (loaded every prompt)
+├── README.md          ← this file
+├── progress.md        ← one row per session; the cross-session summary
+├── raw/               ← exports from the app, never edited, one subfolder per circuit and car
+│   ├── Gilles-Villeneuve_SF19/
+│   │   ├── gt7-session-6-analysis.json   ← analysis export (single file)
+│   │   └── gt7-lap-22.json               ← single-lap export (samples)
+│   └── Lago-Maggiore_TT-Cup/
+│       └── gt7-session-18/               ← session export (folder)
+│           ├── session.json
+│           ├── analysis.json
+│           └── laps/lap-001-63.json …
+├── tools/
+│   ├── line_map.py                   ← builds the line map from a session export
+│   └── line_map_template.html        ← page template used by line_map.py
+├── replay/            ← map replay app (index.html)
+└── sessions/          ← one review document per session
+    ├── 2026-12-11_Gilles-Villeneuve_SF19_session-06.md
+    ├── 2026-12-12_Lago-Maggiore_TT-Cup_session-18.md
+    ├── 2026-12-12_Lago-Maggiore_TT-Cup_session-18_lines.json   ← line map config
+    └── 2026-12-12_Lago-Maggiore_TT-Cup_session-18_lines.html   ← line map
+```
+
+## Line map
+A line map draws the driven path of every lap from `pos_x`/`pos_z`, with close-ups of the corners the key findings discuss. It needs lap samples, so build it only from a `gt7-datalogger-session` export. Skip it for an analysis-only export, and say so in the review's **Data notes**.
+
+1. Write `sessions/<name>_lines.json`. Use `sessions/2026-12-12_Lago-Maggiore_TT-Cup_session-18_lines.json` as the example:
+   - `title`, `subtitle`, and `source` (the raw folder).
+   - `highlight`: up to 2 lap numbers to colour besides the reference lap, which always gets colour 1. Choose the laps the findings compare (the best example of a fix, an incident lap). Other laps are drawn grey. Never add more colours: 3 is the limit for overlapping lines.
+   - `panels`: one per key finding, in finding order. Each has `lo`/`hi` (distance range in m), `corners` (corner numbers whose road-edge ticks to draw), `title` (corner and distance range), and `caption` (one line naming the better lap first, per the Style rule). Optionally add `ann` (`[lap, distance_m, label]` markers, for example an off-track or a snap) and `pad` (m).
+   - `table` (optional): `caption`, `head` and `rows`, giving the `line.*_m` figures for the panel corners. This is the accessible table view.
+2. Run:
+   `uv run --isolated --no-project --managed-python python -I tools/line_map.py raw/<Circuit>_<Car>/gt7-session-NN sessions/<name>_lines.json sessions/<name>_lines.html`
+3. Look at it before linking it. Screenshot it with headless Edge (`msedge.exe --headless=new --window-size=1200,1900 --screenshot=<png> file:///<html>`) and check that labels don't collide and that each close-up shows what its caption claims. Every card has its own legend, which moves to the emptiest corner, so check it doesn't cover a line.
+4. If the map contradicts a finding (for example a lap that `edges` says was tight is visibly wide), check the numbers and correct the review. `line.*_m` and the positions outrank `edges`.
+
+## Map replay on World Imagery
+- Real circuits are fitted to their real location. Of the circuits driven so far, only **Circuit Gilles-Villeneuve** is real.
+- GT7 originals (Lago Maggiore, the Lake Louise layout) have no real location. Place them at true scale on open water with `tools/place_track.py`, and never fit them to OpenStreetMap. Site each one in or near its themed home region where there's room (Lago Maggiore on Lake Maggiore, Italy). Use Lake Taupō (the script's default) for circuits with no obvious home. The imagery and elevation under a placed circuit mean nothing, and the 3D car runs flat on the water surface, not on GT7's `pos_y` height.
+- **The app:** `replay/index.html` uses the ArcGIS Maps SDK for JavaScript with World Imagery. Its **Load laps** button (or dropping several files on the map at once) reads `gt7-datalogger-lap` files in the browser. It holds at most three laps; extra files are skipped with a message, and there is deliberately no folder load. **Reset**, next to **Load laps**, removes every lap and returns the app to its start-up state (2D map, all circuits in view).
+  - It recognises the circuit by comparing the lap's GT7 coordinates with each registered circuit's outline, then zooms to it.
+  - Laps on the same circuit replay together as shadow cars, synced by lap time, with a gap to the main lap at the same distance.
+  - Each shadow lap in the lap list has an offset bar: **Back** and **Forward** shift the car by the step in the box (seconds, default 1), **Actual** returns it to zero. The offset is shown above the bar. It moves the car, the gap readout and the playback end; the main lap is never offset.
+  - A panel floating on the left compares the visible laps side by side, main lap in the first column: gap to the main lap at the same distance (red behind, light blue ahead), km/h, gear, rpm, and throttle and brake bars. The right-hand panel keeps loading, playback, the lap list and layer options.
+  - Laps on unregistered circuits are rejected.
+  - **3D scene:** drapes the lap lines, events and corner labels over World Imagery on World Elevation, and draws each car as a model scaled to the lap's `wheelbase_m`: open-wheel for Super Formula and similar cars, closed-body otherwise.
+    - Camera presets: drone chase, chase cam 1 m behind the car, side view (left or right) and bird's eye.
+    - Dragging, scrolling or keyboard navigation moves the camera, and it keeps following from the new position.
+  - It opens from disk and needs internet access for the SDK, imagery and elevation.
+- **Car models:** `tools/make_car_models.py` writes each model twice, as `tools/ref/car_<name>.glb` and `tools/ref/car_<name>.json` (flat vertex arrays). `build_replay_app.py` embeds the `.json` arrays, and rebuilding the app is needed after either changes.
+  - The app draws the cars itself, in a `RenderNode` inside the scene's render pass and from the same snapshot that sets the camera. That keeps the car and camera in step; layer graphics lag the camera and made the car surge back and forth.
+  - Car height and pitch come from a smoothed World Elevation profile, queried once per lap.
+- **Testing the 3D scene headless:** use real waiting time, not Edge's `--virtual-time-budget`. With virtual time, the imagery and elevation tiles never load.
+- **Registered so far** (in `tools/tracks.json`; don't refit or move them for new sessions):
+  - Gilles-Villeneuve: GT7 x-axis mirrored, scale 1.001, 3.0 m RMS from the centreline.
+  - Autodrome Lago Maggiore (Full Course): GT7 original, placed from lap 64 (session 18) centred on 46.00, 8.69 on Lake Maggiore, between Oggebbio and Porto Valtravaglia (`"placement": "arbitrary"`, no `fit`).
+- **To add a GT7 original circuit:** run `tools/place_track.py` with a lap, the circuit name, `--layout`, `--analysis` for corner labels, and `--at LAT,LON` for its home region. Keep it on open water about 1 km or more from the shore and islands, and clear of other placed circuits. Check the spot on World Imagery first, and use `--rotate` if the water is too narrow. Then run `tools/build_replay_app.py`, and check that the corner directions in the app match the analysis. Placement keeps GT7's handedness (east = +`pos_x`, north = −`pos_z`), the same as the fitted circuits.
+- **To add a real circuit** (for example Mount Panorama):
+  1. Download its `highway=raceway` way from OpenStreetMap (Overpass) to `tools/ref/<circuit>_osm.json`.
+  2. Run `tools/geo_fit.py` with a lap from that circuit, the way id, the circuit name, the UTM EPSG code (Mount Panorama is UTM 55S, 32755) and `--analysis` for corner labels.
+  3. Run `tools/build_replay_app.py`.
+  4. Check that the fit's scale is close to 1 and the RMS is a few metres.
+- **Running the tools:** use `uv run --isolated --no-project --managed-python --with numpy --with scipy --with pyproj` for `geo_fit.py`, and `--with numpy --with pyproj` for `place_track.py`. `build_replay_app.py` needs no extra packages.
