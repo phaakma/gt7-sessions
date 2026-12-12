@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<style>
+.viz-root{color-scheme:light;--surface-1:#ffffff;--surface-2:#f4f4f2;--text-primary:#191919;--text-secondary:#666666;--grid:#d9d9d6;--edge:#8a8a86;
+ --c1:#257de0;--c2:#f47230;--c3:#00b894;--c0:#a8a8a8;}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;--surface-1:#191919;--surface-2:#222222;--text-primary:#efefef;--text-secondary:#9c9c9c;--grid:#333333;--edge:#7a7a7a;
+ --c1:#338ced;--c2:#e76624;--c3:#00a888;--c0:#5e5e5e;}}
+:root[data-theme="dark"] .viz-root{color-scheme:dark;--surface-1:#191919;--surface-2:#222222;--text-primary:#efefef;--text-secondary:#9c9c9c;--grid:#333333;--edge:#7a7a7a;
+ --c1:#338ced;--c2:#e76624;--c3:#00a888;--c0:#5e5e5e;}
+html,body{margin:0;background:var(--surface-1)}
+.viz-root{background:var(--surface-1);color:var(--text-primary);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:1180px;margin:0 auto;padding:24px 20px 40px}
+h1{font-size:20px;margin:0 0 4px;font-weight:600}
+.sub{color:var(--text-secondary);margin:0 0 16px}
+.controls{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:0 0 16px}
+.controls label{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+.sw{display:inline-block;width:18px;height:3px;border-radius:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.panel{background:var(--surface-2);border-radius:8px;padding:12px 12px 8px;position:relative}
+.panel.wide{grid-column:1 / -1}
+.panel h2{font-size:14px;font-weight:600;margin:0 0 2px}
+.panel p{margin:0 0 6px;color:var(--text-secondary);font-size:12.5px}
+svg{width:100%;display:block;cursor:crosshair}
+.panel.wide svg{height:520px}
+.panel:not(.wide) svg{height:360px}
+.lbl{fill:var(--text-secondary);paint-order:stroke;stroke:var(--surface-2);stroke-linejoin:round}
+.ann{fill:var(--text-primary);paint-order:stroke;stroke:var(--surface-2);stroke-linejoin:round}
+.tip{position:fixed;pointer-events:none;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--grid);border-radius:6px;padding:6px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.15);display:none;white-space:nowrap;z-index:5}
+.note{color:var(--text-secondary);font-size:12.5px;margin-top:14px}
+.legend{position:absolute;pointer-events:none;background:var(--surface-1);border:1px solid var(--grid);border-radius:6px;padding:6px 10px;font-size:12px;line-height:1.6;opacity:.94}
+.legend div{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.legend .k{display:inline-block;width:22px;flex:none}
+.legend .k.line{height:3px;border-radius:2px}
+.legend .k.halo{height:8px;border-radius:4px;opacity:.35;background:var(--text-secondary)}
+.legend .k.edge{border-top:1.5px dotted var(--edge);position:relative;height:0}
+.legend .k.edge::before,.legend .k.edge::after{content:"";position:absolute;top:-3.5px;width:5px;height:5px;border-radius:50%;background:var(--edge)}
+.legend .k.edge::before{left:0}.legend .k.edge::after{right:0}
+table{border-collapse:collapse;font-size:12.5px;margin-top:8px}
+th,td{padding:4px 10px;border-bottom:1px solid var(--grid);text-align:right}
+th:first-child,td:first-child{text-align:left}
+details{margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+@media (max-width:760px){.grid{grid-template-columns:1fr}.panel.wide svg{height:380px}}
+</style>
+</head>
+<body>
+<div class="viz-root">
+<h1 id="title"></h1>
+<p class="sub" id="subtitle"></p>
+<div class="controls" id="controls"></div>
+<div class="grid" id="grid"></div>
+<div id="table"></div>
+<p class="note" id="note"></p>
+</div>
+<div class="tip" id="tip"></div>
+<script>
+const DATA=/*DATA*/null;
+const NS='http://www.w3.org/2000/svg';
+const LAPS=DATA.meta.map(m=>({n:m.n,name:m.name,v:'--c'+m.slot,w:m.slot===1?2.4:m.slot?2:1.4,slot:m.slot}));
+const DRAW_ORDER=[...LAPS].sort((a,b)=>(a.slot||9)>(b.slot||9)?-1:1).map(l=>l.n); // reference drawn last (on top)
+const vis={};for(const L of LAPS)vis[L.n]=true;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+document.getElementById('title').textContent=DATA.title;
+document.getElementById('subtitle').textContent=DATA.subtitle+(DATA.subtitle?' ':'')+'Car position from GT7 at 20 samples a second. Hover for distance, speed and pedals.';
+document.getElementById('note').textContent=`Source: ${DATA.source} (lap files pos_x / pos_z; edges from analysis.json). The export has no continuous road-edge outline, so edges appear only as ticks at corner entry, apex and exit on lap ${DATA.ref}. "All 4 wheels off" is an inference from the undocumented per-wheel surface code. Lines a metre or two apart overlap at whole-lap scale.`;
+const PANELS=[{id:'p0',lo:0,hi:1e9,pad:30,labels:true,title:'Whole lap',caption:"Corner numbers are the app's. Boxes mark the close-ups.",boxes:DATA.panels.map(p=>[p.lo,p.hi])}]
+ .concat(DATA.panels.map((p,i)=>({id:'p'+(i+1),lo:p.lo,hi:p.hi,pad:p.pad||12,title:p.title,caption:p.caption||'',ticks:p.corners||[],ann:p.ann||[]})));
+const grid=document.getElementById('grid');
+for(const P of PANELS){const d=document.createElement('div');d.className='panel'+(P.id==='p0'?' wide':'');d.innerHTML=`<h2>${esc(P.title)}</h2><p>${esc(P.caption)}</p><svg id="${P.id}"></svg>`;grid.appendChild(d);}
+if(DATA.table){const t=DATA.table;document.getElementById('table').innerHTML=`<details><summary>${esc(t.caption)}</summary><table><thead><tr>${t.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></details>`;}
+const ctl=document.getElementById('controls');
+for(const L of LAPS){const lab=document.createElement('label');lab.innerHTML=`<input type="checkbox" checked data-n="${L.n}"><span class="sw" style="background:var(${L.v})"></span>${esc(L.name)}`;ctl.appendChild(lab);}
+ctl.addEventListener('change',e=>{vis[e.target.dataset.n]=e.target.checked;render();});
+function el(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e;}
+function idxRange(L,lo,hi){let a=-1,b=-1;for(let i=0;i<L.d.length;i++){if(L.d[i]>=lo&&a<0)a=i;if(L.d[i]<=hi)b=i;}return[a,b];}
+function text(g,x,y,s,cls,k){const t=el('text',{x,y,class:cls},g);t.textContent=s;t.style.fontSize=(12*k)+'px';t.style.strokeWidth=3*k;return t;}
+function draw(P){
+ const svg=document.getElementById(P.id);svg.innerHTML='';
+ let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+ for(const L of LAPS){const D=DATA.laps[L.n];const[a,b]=idxRange(D,P.lo,P.hi);for(let i=a;i<=b&&a>=0;i++){x0=Math.min(x0,D.x[i]);x1=Math.max(x1,D.x[i]);y0=Math.min(y0,D.y[i]);y1=Math.max(y1,D.y[i]);}}
+ if(P.ticks)for(const c of DATA.corners)if(P.ticks.includes(c.n))for(const t of c.ticks){x0=Math.min(x0,t[0],t[2]);x1=Math.max(x1,t[0],t[2]);y0=Math.min(y0,t[1],t[3]);y1=Math.max(y1,t[1],t[3]);}
+ x0-=P.pad;x1+=P.pad;y0-=P.pad;y1+=P.pad;
+ svg.setAttribute('viewBox',`${x0} ${y0} ${x1-x0} ${y1-y0}`);svg.setAttribute('preserveAspectRatio','xMidYMid meet');
+ const scale=()=>{const r=svg.getBoundingClientRect();return Math.max((x1-x0)/r.width,(y1-y0)/r.height);};
+ const k=scale();const g=el('g',{},svg);const R=DATA.laps[DATA.ref];
+ if(P.boxes)for(const [lo,hi] of P.boxes){const[a,b]=idxRange(R,lo,hi);let bx0=1e9,bx1=-1e9,by0=1e9,by1=-1e9;for(let i=a;i<=b;i++){bx0=Math.min(bx0,R.x[i]);bx1=Math.max(bx1,R.x[i]);by0=Math.min(by0,R.y[i]);by1=Math.max(by1,R.y[i]);}
+  el('rect',{x:bx0-15,y:by0-15,width:bx1-bx0+30,height:by1-by0+30,fill:'none',stroke:'var(--edge)','stroke-width':1,'stroke-dasharray':'4 3','vector-effect':'non-scaling-stroke'},g);}
+ if(P.ticks)for(const c of DATA.corners)if(P.ticks.includes(c.n))for(const t of c.ticks){
+  el('line',{x1:t[0],y1:t[1],x2:t[2],y2:t[3],stroke:'var(--edge)','stroke-width':1,'stroke-dasharray':'2 3','vector-effect':'non-scaling-stroke'},g);
+  el('circle',{cx:t[0],cy:t[1],r:3*k,fill:'var(--edge)'},g);el('circle',{cx:t[2],cy:t[3],r:3*k,fill:'var(--edge)'},g);}
+ for(const n of DRAW_ORDER){if(!vis[n])continue;const D=DATA.laps[n];const S=LAPS.find(s=>s.n==n);const[a,b]=idxRange(D,P.lo,P.hi);if(a<0)continue;
+  let seg=[];const flush=()=>{if(seg.length>1)el('polyline',{points:seg.join(' '),fill:'none',stroke:`var(${S.v})`,'stroke-opacity':.35,'stroke-width':9,'stroke-linecap':'round','stroke-linejoin':'round','vector-effect':'non-scaling-stroke'},g);seg=[];};
+  for(let i=a;i<=b;i++){if(D.off[i]==4)seg.push(D.x[i]+','+D.y[i]);else flush();}flush();
+  const pts=[];for(let i=a;i<=b;i++)pts.push(D.x[i]+','+D.y[i]);
+  el('polyline',{points:pts.join(' '),fill:'none',stroke:`var(${S.v})`,'stroke-width':S.w,'stroke-linejoin':'round','stroke-linecap':'round','vector-effect':'non-scaling-stroke'},g);}
+ for(const c of DATA.corners){if(c.apex_m<P.lo||c.apex_m>P.hi)continue;
+  el('circle',{cx:c.apex[0],cy:c.apex[1],r:3.5*k,fill:'var(--surface-2)',stroke:'var(--text-secondary)','stroke-width':1.2,'vector-effect':'non-scaling-stroke'},g);
+  text(g,c.apex[0]+7*k,c.apex[1]-7*k,'T'+c.n+(P.labels?'':' apex'),'lbl',k);}
+ if(P.ann)for(const [n,d,txt] of P.ann){if(!vis[n])continue;const D=DATA.laps[n];const i=D.d.findIndex(v=>v>=d);if(i<0)continue;text(g,D.x[i]+10*k,D.y[i]+4*k,txt,'ann',k);}
+ if(P.id==='p0')text(g,R.x[0]+10*k,R.y[0]+16*k,'start / finish','lbl',k);
+ const cross=el('circle',{r:5*k,fill:'none',stroke:'var(--text-primary)','stroke-width':1.5,'vector-effect':'non-scaling-stroke',visibility:'hidden'},svg);
+ svg.onmousemove=e=>{const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const p=pt.matrixTransform(svg.getScreenCTM().inverse());
+  let best=null,bd=1e18;for(const n of [...DRAW_ORDER].reverse()){if(!vis[n])continue;const D=DATA.laps[n];const[a,b]=idxRange(D,P.lo,P.hi);
+   for(let i=a;i<=b&&a>=0;i++){const dx=D.x[i]-p.x,dy=D.y[i]-p.y,dd=dx*dx+dy*dy;if(dd<bd){bd=dd;best=[n,i];}}}
+  const tip=document.getElementById('tip');
+  if(!best||Math.sqrt(bd)/scale()>24){tip.style.display='none';cross.setAttribute('visibility','hidden');return;}
+  const D=DATA.laps[best[0]],i=best[1];cross.setAttribute('cx',D.x[i]);cross.setAttribute('cy',D.y[i]);cross.setAttribute('visibility','visible');
+  tip.innerHTML=`<b>Lap ${best[0]}</b> · ${D.d[i].toLocaleString('en-NZ',{maximumFractionDigits:0})} m<br>${D.v[i].toFixed(1)} km/h · throttle ${D.thr[i]}% · brake ${D.brk[i]}%`+(D.off[i]==4?'<br>all four wheels off the tarmac':'');
+  tip.style.display='block';tip.style.left=(e.clientX+14)+'px';tip.style.top=(e.clientY+14)+'px';};
+ svg.onmouseleave=()=>{document.getElementById('tip').style.display='none';cross.setAttribute('visibility','hidden');};
+}
+function legend(P){
+ const svg=document.getElementById(P.id),panel=svg.parentElement;
+ let lg=panel.querySelector('.legend');if(!lg){lg=document.createElement('div');lg.className='legend';panel.appendChild(lg);}
+ let h='';const others=LAPS.filter(L=>!L.slot&&vis[L.n]);
+ for(const L of LAPS)if(L.slot&&vis[L.n])h+=`<div><span class="k line" style="background:var(${L.v})"></span>${esc(L.name)}</div>`;
+ if(others.length)h+=`<div><span class="k line" style="background:var(--c0)"></span>${others.length===1?esc(others[0].name):'Other laps ('+others.map(o=>o.n).join(', ')+')'}</div>`;
+ if(P.ticks&&P.ticks.length)h+=`<div><span class="k edge"></span>Road edges, lap ${DATA.ref}</div>`;
+ const anyOff=LAPS.some(L=>{if(!vis[L.n])return false;const D=DATA.laps[L.n];const[a,b]=idxRange(D,P.lo,P.hi);for(let i=a;i<=b&&a>=0;i++)if(D.off[i]==4)return true;return false;});
+ if(anyOff&&P.id!=='p0')h+=`<div><span class="k halo"></span>All 4 wheels off</div>`;
+ lg.innerHTML=h;lg.style.display=h?'block':'none';if(!h)return;
+ // place in the corner of the plot that covers the fewest line samples
+ const sr=svg.getBoundingClientRect(),pr=panel.getBoundingClientRect(),M=svg.getScreenCTM();
+ const w=lg.offsetWidth,hh=lg.offsetHeight,pad=8,pts=[];
+ for(const L of LAPS){if(!vis[L.n])continue;const D=DATA.laps[L.n];const[a,b]=idxRange(D,P.lo,P.hi);for(let i=a;i<=b&&a>=0;i++)pts.push([M.a*D.x[i]+M.c*D.y[i]+M.e,M.b*D.x[i]+M.d*D.y[i]+M.f]);}
+ if(P.ticks)for(const c of DATA.corners)if(P.ticks.includes(c.n))for(const t of c.ticks)for(const j of [0,2])pts.push([M.a*t[j]+M.c*t[j+1]+M.e,M.b*t[j]+M.d*t[j+1]+M.f]);
+ let best=null,bc=1e9;
+ for(const [hx,vy] of [['right','bottom'],['left','bottom'],['right','top'],['left','top']]){const x0=hx==='left'?sr.left+pad:sr.right-pad-w,y0=vy==='top'?sr.top+pad:sr.bottom-pad-hh;
+  let c=0;for(const [px,py] of pts)if(px>x0-6&&px<x0+w+6&&py>y0-6&&py<y0+hh+6)c++;
+  if(c<bc){bc=c;best=[x0,y0];}}
+ lg.style.left=(best[0]-pr.left)+'px';lg.style.top=(best[1]-pr.top)+'px';
+}
+function render(){for(const P of PANELS){draw(P);legend(P);}}
+render();addEventListener('resize',render);
+</script>
+</body>
+</html>

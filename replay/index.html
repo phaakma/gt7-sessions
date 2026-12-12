@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GT7 lap replay</title>
+<link rel="stylesheet" href="https://js.arcgis.com/4.34/esri/themes/dark/main.css">
+<script src="https://js.arcgis.com/4.34/"></script>
+<style>
+  html, body, #view { margin: 0; padding: 0; width: 100%; height: 100%; background: #111; }
+  body { font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: #eee; }
+  #panel {
+    position: absolute; top: 12px; right: 12px; bottom: 12px; width: 330px; z-index: 10; overflow-y: auto;
+    background: rgba(18, 20, 24, 0.93); border: 1px solid #333; border-radius: 8px;
+    padding: 12px 14px; box-shadow: 0 4px 16px rgba(0,0,0,.5); box-sizing: border-box;
+  }
+  #panel h1 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+  h2 { font-size: 12px; color: #aaa; font-weight: 600; margin: 12px 0 4px; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  select, button { background: #2a2d33; color: #eee; border: 1px solid #444; border-radius: 4px; padding: 5px 9px; font: inherit; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: #c9a227; color: #111; border-color: #c9a227; font-weight: 600; }
+  :focus-visible { outline: 2px solid #c9a227; outline-offset: 1px; }
+  input[type=range] { width: 100%; accent-color: #c9a227; }
+  .clock { font-variant-numeric: tabular-nums; display: flex; justify-content: space-between; color: #bbb; font-size: 12px; }
+  .readout { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin: 8px 0 6px; }
+  .tile { background: #22252b; border-radius: 6px; padding: 6px 8px; }
+  .tile .k { color: #999; font-size: 11px; }
+  .tile .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; background: #2c2f36; border-radius: 4px; overflow: hidden; flex: 1; }
+  .bar > div { height: 100%; width: 0; }
+  #thr > div { background: #3fb950; }
+  #brk > div { background: #f85149; }
+  .pedal { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; color: #bbb; }
+  .pedal span:first-child { width: 58px; }
+  .pedal span:last-child { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+  #corner { color: #c9a227; font-weight: 600; min-height: 18px; margin-top: 4px; }
+  #laps { display: flex; flex-direction: column; gap: 4px; }
+  .lap { display: grid; grid-template-columns: 14px 1fr auto auto auto auto; gap: 5px; align-items: center;
+         background: #22252b; border-radius: 6px; padding: 5px 7px; border: 1px solid transparent; }
+  .lap.main { border-color: #c9a227; }
+  .lap .sw { width: 12px; height: 12px; border-radius: 3px; border: 1px solid #000; }
+  .lap .nm { line-height: 1.25; }
+  .lap .nm small { color: #999; display: block; }
+  .lap .gap { font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
+  .lap button { padding: 2px 6px; font-size: 12px; }
+  .ahead { color: #3fb950; } .behind { color: #f85149; }
+  #status { font-size: 12px; color: #bbb; margin-top: 6px; }
+  #status div { margin: 2px 0; }
+  #status .bad { color: #f0a35e; }
+  #legend .ramp { height: 10px; border-radius: 3px; }
+  #legend .ends { display: flex; justify-content: space-between; color: #aaa; font-size: 11px; }
+  .foot { margin-top: 10px; color: #888; font-size: 11px; border-top: 1px solid #333; padding-top: 8px; }
+  .checks label { margin-right: 10px; white-space: nowrap; }
+  #empty { position: absolute; left: 24px; top: 24px; z-index: 5; max-width: 420px; pointer-events: none;
+           background: rgba(18,20,24,.85); border-radius: 8px; padding: 14px 16px; border: 1px solid #333; }
+  #empty b { color: #c9a227; }
+  #drop { position: absolute; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center;
+          background: rgba(201,162,39,.18); border: 3px dashed #c9a227; font-size: 20px; font-weight: 600; pointer-events: none; }
+  body.dragging #drop { display: flex; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="empty">
+  <b>Load laps to start.</b> Choose one or more gt7-datalogger lap files (<code>lap-NNN-id.json</code> or a single-lap export),
+  or drop them on the map. Laps on the same circuit replay together, with the others as shadow cars.
+  <div id="known" style="margin-top:6px;color:#aaa"></div>
+</div>
+<div id="drop">Drop lap files to load them</div>
+<div id="panel">
+  <h1>GT7 lap replay</h1>
+  <div class="row">
+    <button class="primary" id="load">Load laps…</button>
+    <button id="loadDir" title="Load every lap file in a session export folder">Load folder…</button>
+    <input type="file" id="file" accept=".json,application/json" multiple class="hidden">
+    <input type="file" id="dir" webkitdirectory multiple class="hidden">
+  </div>
+  <div id="progress" style="font-size:12px;color:#ddd;margin-top:6px"></div>
+  <div id="status"></div>
+
+  <div id="player" class="hidden">
+    <div class="row" id="trackRow">
+      <select id="track" style="flex:1" aria-label="Circuit"></select>
+    </div>
+    <div class="row">
+      <button class="primary" id="play" title="Space">Play</button>
+      <button id="restart">Restart</button>
+      <select id="rate" title="Playback speed" aria-label="Playback speed">
+        <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+        <option value="1" selected>1×</option><option value="2">2×</option>
+        <option value="4">4×</option><option value="8">8×</option>
+      </select>
+    </div>
+    <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="Time into the lap">
+    <div class="clock"><span id="tnow">0:00.000</span><span id="dnow">0 m</span><span id="tend"></span></div>
+
+    <h2>Laps (gap to main lap at the same distance; + is behind)</h2>
+    <div id="laps"></div>
+
+    <h2 id="mainTitle">Main lap</h2>
+    <div class="readout">
+      <div class="tile"><div class="k">km/h</div><div class="v" id="spd">–</div></div>
+      <div class="tile"><div class="k">Gear</div><div class="v" id="gear">–</div></div>
+      <div class="tile"><div class="k">rpm</div><div class="v" id="rpm" style="font-size:16px">–</div></div>
+    </div>
+    <div class="pedal"><span>Throttle</span><div class="bar" id="thr"><div></div></div><span id="thrv">0%</span></div>
+    <div class="pedal"><span>Brake</span><div class="bar" id="brk"><div></div></div><span id="brkv">0%</span></div>
+    <div id="corner"></div>
+
+    <div class="row checks" style="flex-wrap:wrap">
+      <label><input type="checkbox" id="follow"> Follow main car</label>
+      <label><input type="checkbox" id="events" checked> Events</label>
+      <label><input type="checkbox" id="labels" checked> Corners</label>
+    </div>
+    <div class="row"><button id="fit">Zoom to circuit</button></div>
+    <div id="legend">
+      <div class="ramp" id="ramp"></div>
+      <div class="ends"><span id="vmin"></span><span>main lap speed (km/h)</span><span id="vmax"></span></div>
+    </div>
+  </div>
+  <div class="foot" id="foot">Space play/pause, ←/→ ±1 s, click a corner label to jump to it.</div>
+</div>
+
+<script>
+const REGISTRY = {"tracks":[{"name":"Circuit Gilles-Villeneuve","layout":"","lap_length_m":4312.7,"affine_3857":[[1.426141042,0.001291377,-8184870.32332242],[0.001295651,-1.430861946,5701485.917641809]],"extent_3857":[-8185316.8,5700113.6,-8184431.4,5702850.3],"outline_gt7":[[249.4,620.1],[251.8,635.0],[253.9,649.9],[255.7,664.8],[257.2,679.8],[258.2,694.8],[258.7,709.8],[258.5,724.9],[257.7,739.9],[256.3,754.9],[254.6,769.8],[252.6,784.7],[250.6,799.7],[248.8,814.6],[247.5,829.6],[247.6,844.6],[250.2,859.4],[256.2,873.2],[265.7,884.8],[278.1,893.3],[291.4,900.1],[302.1,910.6],[307.3,924.6],[305.1,939.3],[296.1,951.2],[282.7,957.8],[267.8,959.4],[252.8,958.4],[238.0,955.6],[223.5,951.6],[209.2,946.9],[195.1,941.5],[181.3,935.7],[167.6,929.4],[154.2,922.6],[141.0,915.3],[128.1,907.6],[115.4,899.5],[103.0,891.1],[90.7,882.3],[78.7,873.2],[67.0,863.9],[55.4,854.2],[44.1,844.3],[32.9,834.3],[22.0,823.9],[11.6,813.0],[2.9,800.8],[-2.5,786.8],[-3.8,771.8],[-3.2,756.8],[-2.7,741.7],[-4.2,726.8],[-8.8,712.5],[-15.9,699.2],[-24.2,686.7],[-33.5,674.9],[-43.6,663.7],[-54.1,652.9],[-64.8,642.4],[-75.9,632.2],[-87.2,622.3],[-98.7,612.5],[-110.1,602.7],[-121.0,592.3],[-131.1,581.2],[-140.1,569.2],[-147.9,556.3],[-154.3,542.7],[-159.1,528.4],[-162.2,513.7],[-163.9,498.8],[-164.7,483.8],[-165.1,468.7],[-165.0,453.7],[-164.5,438.6],[-163.7,423.6],[-162.8,408.6],[-162.2,393.5],[-161.7,378.5],[-162.2,363.5],[-165.3,348.8],[-172.7,335.8],[-184.8,327.0],[-199.2,322.9],[-214.2,322.3],[-229.2,321.7],[-243.9,318.4],[-257.7,312.4],[-269.8,303.5],[-279.9,292.4],[-287.9,279.7],[-294.3,266.1],[-299.1,251.8],[-302.1,237.1],[-303.9,222.1],[-305.0,207.1],[-306.0,192.1],[-306.9,177.1],[-307.8,162.1],[-308.6,147.1],[-309.6,132.0],[-310.6,117.0],[-311.5,102.0],[-312.2,87.0],[-312.8,71.9],[-313.1,56.9],[-313.2,41.9],[-313.1,26.8],[-312.8,11.8],[-312.2,-3.3],[-311.3,-18.3],[-310.2,-33.3],[-309.0,-48.3],[-307.5,-63.3],[-305.9,-78.2],[-304.2,-93.2],[-302.3,-108.1],[-300.3,-123.0],[-298.1,-137.9],[-295.7,-152.8],[-293.0,-167.6],[-290.1,-182.3],[-286.9,-197.0],[-283.5,-211.7],[-279.9,-226.3],[-276.3,-240.9],[-272.6,-255.5],[-269.0,-270.1],[-265.2,-284.7],[-260.7,-299.0],[-255.2,-313.0],[-247.5,-325.9],[-236.1,-335.5],[-222.2,-341.3],[-208.1,-346.4],[-194.9,-353.6],[-183.2,-363.1],[-173.6,-374.7],[-166.4,-387.8],[-161.1,-401.9],[-156.9,-416.3],[-152.8,-430.8],[-148.8,-445.3],[-145.0,-459.9],[-141.3,-474.5],[-137.8,-489.1],[-134.5,-503.8],[-131.4,-518.5],[-128.5,-533.3],[-125.7,-548.1],[-123.1,-562.9],[-120.6,-577.7],[-118.3,-592.6],[-116.1,-607.5],[-114.1,-622.4],[-112.2,-637.3],[-110.6,-652.3],[-109.1,-667.2],[-107.8,-682.2],[-106.8,-697.3],[-106.1,-712.3],[-105.8,-727.3],[-105.9,-742.4],[-106.6,-757.4],[-107.8,-772.4],[-109.6,-787.3],[-111.7,-802.2],[-114.2,-817.1],[-117.0,-831.9],[-120.1,-846.6],[-123.5,-861.2],[-127.0,-875.9],[-130.5,-890.5],[-133.8,-905.2],[-136.4,-920.0],[-136.6,-935.0],[-131.0,-948.8],[-117.4,-953.5],[-104.3,-946.8],[-96.3,-934.1],[-91.5,-919.9],[-88.5,-905.2],[-87.3,-890.2],[-87.0,-875.1],[-85.8,-860.1],[-83.4,-845.3],[-80.0,-830.6],[-75.9,-816.1],[-71.1,-801.9],[-65.6,-787.9],[-59.6,-774.1],[-53.5,-760.3],[-47.4,-746.6],[-41.4,-732.8],[-35.5,-718.9],[-29.7,-705.0],[-24.0,-691.1],[-18.3,-677.2],[-12.7,-663.2],[-7.2,-649.2],[-1.8,-635.2],[3.5,-621.1],[8.7,-606.9],[13.8,-592.8],[18.9,-578.7],[24.0,-564.5],[29.1,-550.3],[34.1,-536.2],[39.1,-522.0],[44.0,-507.7],[48.8,-493.5],[53.4,-479.1],[57.8,-464.7],[61.8,-450.3],[65.7,-435.7],[69.3,-421.1],[72.8,-406.5],[76.2,-391.8],[79.4,-377.1],[82.6,-362.4],[85.7,-347.7],[88.7,-332.9],[91.7,-318.2],[94.7,-303.4],[97.8,-288.7],[100.9,-274.0],[104.1,-259.3],[107.4,-244.6],[110.7,-229.9],[113.9,-215.2],[117.1,-200.5],[120.1,-185.8],[123.2,-171.0],[126.2,-156.3],[129.2,-141.6],[132.3,-126.8],[135.4,-112.1],[138.6,-97.4],[141.8,-82.7],[145.0,-68.0],[148.2,-53.3],[151.4,-38.6],[154.4,-23.8],[157.5,-9.1],[160.5,5.6],[163.6,20.4],[166.8,35.1],[169.9,49.8],[173.1,64.5],[176.3,79.2],[179.4,93.9],[182.5,108.6],[185.7,123.4],[188.6,138.1],[191.3,152.9],[192.4,167.9],[189.7,182.7],[183.6,196.4],[175.8,209.3],[170.4,223.2],[168.0,238.1],[168.2,253.1],[170.9,267.9],[175.0,282.4],[179.2,296.8],[183.1,311.4],[186.8,325.9],[190.4,340.6],[193.9,355.2],[197.4,369.8],[200.8,384.5],[204.3,399.1],[207.8,413.8],[211.2,428.4],[214.5,443.1],[217.6,457.8],[220.7,472.5],[223.7,487.3],[226.7,502.0],[229.7,516.8],[232.7,531.5],[235.7,546.3],[238.7,561.0],[241.6,575.8],[244.5,590.5],[247.4,605.3]],"corners":[{"n":3,"name":"Turn 3","dir":"R","entry_m":12.3,"apex_m":87.3,"exit_m":162.3,"x":-8184500.61,"y":5700473.9},{"n":4,"name":"Turn 4","dir":"L","entry_m":185.9,"apex_m":260.9,"exit_m":290.0,"x":-8184500.03,"y":5700231.18},{"n":5,"name":"Turn 5","dir":"R","entry_m":290.0,"apex_m":319.1,"exit_m":347.7,"x":-8184436.23,"y":5700179.82},{"n":6,"name":"Turn 6","dir":"R","entry_m":347.7,"apex_m":376.3,"exit_m":451.3,"x":-8184465.91,"y":5700115.81},{"n":7,"name":"Turn 7","dir":"R","entry_m":655.1,"apex_m":730.1,"exit_m":756.8,"x":-8184874.47,"y":5700371.5},{"n":8,"name":"Turn 8","dir":"L","entry_m":756.8,"apex_m":783.4,"exit_m":858.4,"x":-8184875.85,"y":5700448.47},{"n":9,"name":"Turn 9","dir":"R","entry_m":947.6,"apex_m":1022.6,"exit_m":1097.7,"x":-8185089.61,"y":5700708.88},{"n":10,"name":"Turn 10","dir":"L","entry_m":1167.1,"apex_m":1242.1,"exit_m":1289.6,"x":-8185125.66,"y":5701013.35},{"n":11,"name":"Turn 11","dir":"R","entry_m":1289.6,"apex_m":1337.1,"exit_m":1412.1,"x":-8185253.16,"y":5701049.83},{"n":12,"name":"Turn 12","dir":"R","entry_m":1918.0,"apex_m":1993.0,"exit_m":2025.8,"x":-8185215.71,"y":5701960.14},{"n":13,"name":"Turn 13","dir":"L","entry_m":2025.8,"apex_m":2058.6,"exit_m":2133.6,"x":-8185133.64,"y":5702003.7},{"n":14,"name":"Turn 14","dir":"R","entry_m":2599.2,"apex_m":2674.2,"exit_m":2734.1,"x":-8185042.05,"y":5702850.35},{"n":15,"name":"Turn 15","dir":"L","entry_m":2734.1,"apex_m":2793.9,"exit_m":2868.9,"x":-8184991.02,"y":5702699.05},{"n":16,"name":"Turn 16","dir":"R","entry_m":3089.4,"apex_m":3164.4,"exit_m":3239.4,"x":-8184804.46,"y":5702201.38},{"n":1,"name":"Turn 1","dir":"R","entry_m":3793.3,"apex_m":3868.3,"exit_m":3883.3,"x":-8184601.89,"y":5701218.17},{"n":2,"name":"Turn 2","dir":"L","entry_m":3883.3,"apex_m":3898.4,"exit_m":3973.4,"x":-8184622.41,"y":5701180.24}],"similarity":{"utm_epsg":32618,"mirror_x":true,"scale":1.00096,"rotation_deg":-178.897},"fit":{"lap_file":"gt7-lap-22.json","osm_way":136717490,"rms_m":2.95,"p95_m":5.21,"max_m":6.9},"source":"Track geometry \u00a9 OpenStreetMap contributors (ODbL)"}]};
+
+require([
+  "esri/Map", "esri/views/MapView", "esri/Basemap", "esri/layers/TileLayer",
+  "esri/layers/GraphicsLayer", "esri/Graphic", "esri/geometry/Point",
+  "esri/geometry/Polyline", "esri/geometry/Extent", "esri/widgets/ScaleBar"
+], (Map, MapView, Basemap, TileLayer, GraphicsLayer, Graphic, Point, Polyline, Extent, ScaleBar) => {
+
+  // ---------- helpers ----------
+  const $ = id => document.getElementById(id);
+  const SR = { wkid: 3857 };
+  const fmt = ms => { const m = Math.floor(ms / 60000), s = (ms - m * 60000) / 1000; return `${m}:${s.toFixed(3).padStart(6, "0")}`; };
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const STOPS = [[13, 8, 135], [126, 3, 168], [204, 71, 120], [248, 149, 64], [240, 249, 33]]; // plasma
+  const CAR_COLOURS = ["#ffffff", "#22d3ee", "#f472b6", "#a3e635", "#fb923c", "#a78bfa", "#facc15", "#f87171", "#2dd4bf"];
+  const NBINS = 16;
+  const STEP = 3; // 60 Hz -> 20 Hz
+  function rampColour(f) {
+    f = Math.max(0, Math.min(1, f)) * (STOPS.length - 1);
+    const i = Math.min(STOPS.length - 2, Math.floor(f)), r = f - i;
+    return STOPS[i].map((c, k) => Math.round(c + (STOPS[i + 1][k] - c) * r));
+  }
+  const trackLabel = tr => tr.layout ? `${tr.name} (${tr.layout})` : tr.name;
+
+  // ---------- map ----------
+  const imagery = new TileLayer({ url: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer" });
+  const map = new Map({ basemap: new Basemap({ baseLayers: [imagery], title: "World Imagery" }) });
+  const registryLayer = new GraphicsLayer({ title: "Registered circuits", maxScale: 300000 }); // only when zoomed out
+  const shadowLayer = new GraphicsLayer({ title: "Shadow laps" });
+  const lapLayer = new GraphicsLayer({ title: "Main lap" });
+  const eventLayer = new GraphicsLayer({ title: "Events" });
+  const cornerLayer = new GraphicsLayer({ title: "Corners" });
+  const carLayer = new GraphicsLayer({ title: "Cars" });
+  map.addMany([registryLayer, shadowLayer, lapLayer, eventLayer, cornerLayer, carLayer]);
+
+  const extentOf = tr => new Extent({ xmin: tr.extent_3857[0], ymin: tr.extent_3857[1],
+                                      xmax: tr.extent_3857[2], ymax: tr.extent_3857[3], spatialReference: SR });
+  const allExtent = REGISTRY.tracks.map(extentOf).reduce((a, b) => a.union(b));
+  const view = new MapView({ container: "view", map, extent: allExtent.clone().expand(1.3),
+                             constraints: { maxZoom: 21 }, padding: { right: 350 } });
+  view.ui.add(new ScaleBar({ view, unit: "metric" }), "bottom-left");
+
+  REGISTRY.tracks.forEach(tr => {
+    const c = extentOf(tr).center;
+    registryLayer.addMany([
+      new Graphic({ geometry: c, symbol: { type: "simple-marker", size: 10, color: [201, 162, 39], outline: { color: "black", width: 1 } } }),
+      new Graphic({ geometry: c, symbol: { type: "text", text: trackLabel(tr), color: "white", haloColor: "black", haloSize: 1.5,
+                                           yoffset: 12, font: { size: 12, weight: "bold" } } })
+    ]);
+  });
+  $("known").textContent = `Circuits on file: ${REGISTRY.tracks.map(trackLabel).join(", ")}.`;
+
+  // ---------- state ----------
+  const laps = [];          // every loaded lap, any circuit
+  let trackIdx = -1;        // circuit being replayed
+  let mainKey = null;       // lap whose line is speed-coloured and whose telemetry is shown
+  let tMs = 0, playing = false, rate = 1, lastFrame = null, dirty = true, colourNext = 0;
+  const onTrack = () => laps.filter(l => l.track === trackIdx);
+  const shown = () => onTrack().filter(l => l.visible);
+  const mainLap = () => laps.find(l => l.key === mainKey);
+
+  // ---------- track recognition ----------
+  // GT7 positions are world coordinates fixed per circuit, so a lap is matched by how close
+  // its points fall to each registered circuit's outline (median < 15 m, 90th pct < 40 m).
+  function recognise(px, pz) {
+    let best = null;
+    const step = Math.max(1, Math.floor(px.length / 200));
+    REGISTRY.tracks.forEach((tr, ti) => {
+      const o = tr.outline_gt7, d = [];
+      for (let i = 0; i < px.length; i += step) {
+        let m = Infinity;
+        for (let k = 0; k < o.length; k++) {
+          const dx = px[i] - o[k][0], dz = pz[i] - o[k][1], q = dx * dx + dz * dz;
+          if (q < m) m = q;
+        }
+        d.push(Math.sqrt(m));
+      }
+      d.sort((a, b) => a - b);
+      const med = d[Math.floor(d.length / 2)], p90 = d[Math.floor(d.length * 0.9)];
+      if (med < 15 && p90 < 40 && (!best || med < best.med)) best = { ti, med, p90 };
+    });
+    return best;
+  }
+
+  // ---------- loading ----------
+  // Adds one parsed JSON document. Returns a status line {ok, text}.
+  function addLapDoc(doc, fileName) {
+    if (!doc || doc.format !== "gt7-datalogger-lap")
+      return { ok: false, text: `${fileName}: not a lap file (${doc && doc.format ? doc.format : "unknown format"}), skipped.` };
+    const L = doc.lap, S = L.samples;
+    const key = `${L.session_id}-${L.id}`;
+    if (laps.some(l => l.key === key))
+      return { ok: false, text: `${fileName}: session ${L.session_id} lap ${L.number} is already loaded.` };
+    if (!S || !S.pos_x || !S.pos_x.length)
+      return { ok: false, text: `${fileName}: no position samples.` };
+    const m = recognise(S.pos_x, S.pos_z);
+    if (!m) return { ok: false, text: `${fileName}: session ${L.session_id} lap ${L.number} is not on a registered real-world circuit (${REGISTRY.tracks.map(trackLabel).join(", ")}).` };
+
+    const tr = REGISTRY.tracks[m.ti], A = tr.affine_3857;
+    const n = S.pos_x.length, X = new Float64Array(n), Y = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      X[i] = A[0][0] * S.pos_x[i] + A[0][1] * S.pos_z[i] + A[0][2];
+      Y[i] = A[1][0] * S.pos_x[i] + A[1][1] * S.pos_z[i] + A[1][2];
+    }
+    const idx = [];
+    for (let i = 0; i < n; i += STEP) idx.push(i);
+    if (idx[idx.length - 1] !== n - 1) idx.push(n - 1);
+    const pick = (arr, f = v => v) => idx.map(i => f(arr ? arr[i] : 0));
+    const hdg = idx.map(i => { // heading over about +/- 0.13 s, degrees clockwise from north
+      const a = Math.max(0, i - 8), b = Math.min(n - 1, i + 8);
+      return (Math.atan2(X[b] - X[a], Y[b] - Y[a]) * 180 / Math.PI + 360) % 360;
+    });
+    const lap = {
+      key, track: m.ti, number: L.number, session: L.session_id, time_ms: L.time_ms,
+      car: [L.car_manufacturer, L.car_year].filter(Boolean).join(" "),
+      offTrack: L.off_track_count, counts: L.counts_for_best,
+      colour: CAR_COLOURS[colourNext++ % CAR_COLOURS.length], visible: true, match: m,
+      t: pick(S.t, v => v * 1000), dist: pick(S.dist), x: pick(X), y: pick(Y), hdg,
+      speed: pick(S.speed), throttle: pick(S.throttle), brake: pick(S.brake),
+      gear: pick(S.gear), rpm: pick(S.rpm),
+      events: (L.events || []).map(e => {
+        let k = S.dist.findIndex(d => d >= e.start_dist); if (k < 0) k = n - 1;
+        return { type: e.type, dist: e.start_dist, wheels: e.wheels || [], x: X[k], y: Y[k] };
+      })
+    };
+    laps.push(lap);
+    if (m.ti !== trackIdx) setTrack(m.ti, lap.key);
+    else { if (!mainLap()) mainKey = lap.key; redraw(); }
+    return { ok: true, text: `Session ${lap.session} lap ${lap.number} (${fmt(lap.time_ms)}): ${trackLabel(tr)}.` };
+  }
+
+  async function loadFiles(fileList) {
+    const files = [...fileList].filter(f => /\.json$/i.test(f.name))
+      .sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name));
+    const prog = $("progress");
+    $("status").innerHTML = "";
+    if (!files.length) { prog.textContent = "No .json files selected."; return; }
+    let added = 0;
+    for (let i = 0; i < files.length; i++) {
+      prog.textContent = `Reading ${i + 1} of ${files.length}: ${files[i].name}…`;
+      let r;
+      try { r = addLapDoc(JSON.parse(await files[i].text()), files[i].name); }
+      catch (err) { r = { ok: false, text: `${files[i].name}: could not read (${err.message}).` }; }
+      if (r.ok) added++;
+      showStatus(r);
+    }
+    prog.textContent = `${added} lap(s) loaded, ${files.length - added} file(s) skipped.`;
+  }
+  function showStatus(r) {
+    const d = document.createElement("div");
+    d.textContent = r.text; if (!r.ok) d.className = "bad";
+    $("status").appendChild(d);
+  }
+
+  // ---------- drawing ----------
+  function setTrack(ti, preferMain) {
+    trackIdx = ti;
+    const tr = REGISTRY.tracks[ti];
+    const here = onTrack();
+    mainKey = preferMain && here.some(l => l.key === preferMain) ? preferMain : (here[0] && here[0].key);
+    cornerLayer.removeAll();
+    tr.corners.forEach(c => {
+      const g = new Point({ x: c.x, y: c.y, spatialReference: SR });
+      cornerLayer.addMany([
+        new Graphic({ geometry: g, attributes: c,
+                      symbol: { type: "simple-marker", size: 7, color: [201, 162, 39], outline: { color: "black", width: 1 } } }),
+        new Graphic({ geometry: g, attributes: c,
+                      symbol: { type: "text", text: `T${c.n}`, color: "white", haloColor: [0, 0, 0, 0.85], haloSize: 1.5,
+                                yoffset: 9, font: { size: 11, weight: "bold" } } })
+      ]);
+    });
+    tMs = 0; setPlaying(false);
+    view.goTo(extentOf(tr).clone().expand(1.15));
+    $("follow").checked = false;
+    redraw();
+  }
+
+  const pathOf = (l, a, b) => { const p = []; for (let i = a; i <= b; i++) p.push([l.x[i], l.y[i]]); return p; };
+  let vMin = 0, vMax = 300;
+
+  function redraw() {
+    $("empty").classList.toggle("hidden", laps.length > 0);
+    $("player").classList.toggle("hidden", trackIdx < 0);
+    if (trackIdx < 0) return;
+
+    // Circuit picker: only circuits with laps loaded.
+    const used = [...new Set(laps.map(l => l.track))];
+    $("track").innerHTML = used.map(ti =>
+      `<option value="${ti}" ${ti === trackIdx ? "selected" : ""}>${esc(trackLabel(REGISTRY.tracks[ti]))} · ${laps.filter(l => l.track === ti).length} lap(s)</option>`).join("");
+    $("trackRow").classList.toggle("hidden", used.length < 2);
+
+    shadowLayer.removeAll(); lapLayer.removeAll(); eventLayer.removeAll(); carLayer.removeAll();
+    const main = mainLap();
+    shown().filter(l => l !== main).forEach(l => {
+      shadowLayer.add(new Graphic({ geometry: new Polyline({ paths: [pathOf(l, 0, l.x.length - 1)], spatialReference: SR }),
+                                    symbol: { type: "simple-line", color: l.colour, width: 1.8 } }));
+    });
+    if (main && main.visible) {
+      vMin = Math.floor(Math.min(...main.speed) / 10) * 10; vMax = Math.ceil(Math.max(...main.speed) / 10) * 10;
+      const binOf = v => Math.min(NBINS - 1, Math.floor((v - vMin) / (vMax - vMin) * NBINS));
+      lapLayer.add(new Graphic({ geometry: new Polyline({ paths: [pathOf(main, 0, main.x.length - 1)], spatialReference: SR }),
+                                 symbol: { type: "simple-line", color: [0, 0, 0, 0.6], width: 6 } }));
+      let start = 0, bin = binOf(main.speed[0]);
+      for (let i = 1; i < main.speed.length; i++) {
+        const b = binOf(main.speed[i]);
+        if (b !== bin || i === main.speed.length - 1) {
+          lapLayer.add(new Graphic({ geometry: new Polyline({ paths: [pathOf(main, start, i)], spatialReference: SR }),
+                                     symbol: { type: "simple-line", color: rampColour((bin + 0.5) / NBINS), width: 3.5, cap: "round" } }));
+          start = i; bin = b;
+        }
+      }
+      const EVT = { lockup: [248, 81, 73], wheelspin: [188, 140, 255], kerb: [220, 220, 220], bottoming: [255, 166, 87] };
+      main.events.forEach(e => eventLayer.add(new Graphic({
+        geometry: new Point({ x: e.x, y: e.y, spatialReference: SR }),
+        symbol: e.type === "kerb"
+          ? { type: "simple-marker", style: "circle", size: 5, color: EVT.kerb, outline: { color: "black", width: 0.5 } }
+          : { type: "simple-marker", style: "x", size: 11, color: EVT[e.type] || "white", outline: { color: EVT[e.type] || "white", width: 2.5 } },
+        popupTemplate: { title: e.type, content: `${e.dist.toFixed(0)} m into the lap; wheels: ${e.wheels.join(", ") || "n/a"}` }
+      })));
+    }
+    $("vmin").textContent = vMin; $("vmax").textContent = vMax;
+
+    // Cars: shadows first, main on top.
+    const order = shown().sort((a, b) => (a === main) - (b === main));
+    order.forEach(l => { l.car3857 = new Graphic({ attributes: { key: l.key } }); carLayer.add(l.car3857); });
+
+    // Lap list.
+    $("laps").innerHTML = onTrack().map(l => `
+      <div class="lap ${l.key === mainKey ? "main" : ""}" data-key="${esc(l.key)}">
+        <span class="sw" style="background:${l.colour}"></span>
+        <span class="nm">S${esc(l.session)} · lap ${esc(l.number)} · ${fmt(l.time_ms)}${l.counts === false ? " *" : ""}
+          <small>${esc(l.car)}${l.offTrack ? ` · ${esc(l.offTrack)} off-track` : ""}</small></span>
+        <span class="gap" id="gap-${esc(l.key)}"></span>
+        <button data-act="main" title="Make this the main lap" ${l.key === mainKey ? "disabled" : ""}>Main</button>
+        <button data-act="vis" title="Show or hide">${l.visible ? "Hide" : "Show"}</button>
+        <button data-act="del" title="Remove this lap" aria-label="Remove this lap">×</button>
+      </div>`).join("") +
+      `<div class="row"><button id="clear">Remove all laps on this circuit</button></div>`;
+    $("mainTitle").textContent = main ? `Main lap: session ${main.session} lap ${main.number}` : "Main lap";
+
+    const ends = shown().map(l => l.t[l.t.length - 1]);
+    const end = ends.length ? Math.max(...ends) : 0;
+    $("scrub").max = end; $("tend").textContent = fmt(end);
+    tMs = Math.min(tMs, end);
+    dirty = true;
+  }
+
+  $("laps").addEventListener("click", e => {
+    const afterRemoval = () => {
+      if (onTrack().length) { if (!mainLap()) mainKey = onTrack()[0].key; redraw(); return; }
+      const other = laps[0];
+      if (other) setTrack(other.track); else { trackIdx = -1; mainKey = null; carLayer.removeAll(); shadowLayer.removeAll();
+        lapLayer.removeAll(); eventLayer.removeAll(); cornerLayer.removeAll(); redraw(); }
+    };
+    if (e.target.id === "clear") {
+      for (let i = laps.length - 1; i >= 0; i--) if (laps[i].track === trackIdx) laps.splice(i, 1);
+      afterRemoval();
+      return;
+    }
+    const btn = e.target.closest("button"), row = e.target.closest(".lap");
+    if (!btn || !row) return;
+    const l = laps.find(x => x.key === row.dataset.key);
+    if (btn.dataset.act === "del") { laps.splice(laps.indexOf(l), 1); afterRemoval(); return; }
+    if (btn.dataset.act === "main") { mainKey = l.key; l.visible = true; }
+    if (btn.dataset.act === "vis") l.visible = !l.visible;
+    redraw();
+  });
+
+  // ---------- playback ----------
+  const lerp = (a, b, f) => a + (b - a) * f;
+  const angLerp = (a, b, f) => { const d = ((b - a + 540) % 360) - 180; return (a + d * f + 360) % 360; };
+  function idxAt(arr, v) { // last index with arr[i] <= v
+    let lo = 0, hi = arr.length - 1;
+    if (v <= arr[0]) return 0;
+    if (v >= arr[hi]) return hi;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arr[m] <= v) lo = m; else hi = m; }
+    return lo;
+  }
+  function stateAt(l, t) {
+    const tt = Math.min(t, l.t[l.t.length - 1]);
+    const i = idxAt(l.t, tt), j = Math.min(i + 1, l.t.length - 1);
+    const f = j === i ? 0 : (tt - l.t[i]) / (l.t[j] - l.t[i]);
+    return { i, t: tt, x: lerp(l.x[i], l.x[j], f), y: lerp(l.y[i], l.y[j], f), hdg: angLerp(l.hdg[i], l.hdg[j], f),
+             speed: lerp(l.speed[i], l.speed[j], f), dist: lerp(l.dist[i], l.dist[j], f) };
+  }
+  function timeAtDist(l, d) {
+    const i = idxAt(l.dist, d), j = Math.min(i + 1, l.dist.length - 1);
+    const f = j === i || l.dist[j] === l.dist[i] ? 0 : (d - l.dist[i]) / (l.dist[j] - l.dist[i]);
+    return lerp(l.t[i], l.t[j], Math.max(0, Math.min(1, f)));
+  }
+  const ARROW = "M 0 -12 L 8 10 L 0 5 L -8 10 Z";
+
+  function render() {
+    const main = mainLap(), vis = shown();
+    let ms = null;
+    vis.forEach(l => {
+      const s = stateAt(l, tMs);
+      if (l === main) ms = s;
+      if (!l.car3857) return;
+      l.car3857.geometry = new Point({ x: s.x, y: s.y, spatialReference: SR });
+      l.car3857.symbol = { type: "simple-marker", style: "path", path: ARROW, size: l === main ? 24 : 19, angle: s.hdg,
+                           color: l.colour, outline: { color: "black", width: 1.5 } };
+    });
+    $("scrub").value = tMs;
+    $("tnow").textContent = fmt(tMs);
+    // Gaps: each shadow's time at the main car's distance, minus the main car's time there.
+    onTrack().forEach(l => {
+      const el = document.getElementById(`gap-${l.key}`);
+      if (!el) return;
+      if (!ms || !main.visible || !l.visible) { el.textContent = ""; el.className = "gap"; return; }
+      if (l === main) { el.textContent = "main"; el.className = "gap"; return; }
+      const g = (timeAtDist(l, ms.dist) - ms.t) / 1000;
+      el.textContent = `${g >= 0 ? "+" : "−"}${Math.abs(g).toFixed(2)} s`;
+      el.className = `gap ${g > 0.005 ? "behind" : g < -0.005 ? "ahead" : ""}`;
+    });
+    if (!ms || !main.visible) return;
+    if ($("follow").checked) view.center = new Point({ x: ms.x, y: ms.y, spatialReference: SR });
+    $("dnow").textContent = `${Math.round(ms.dist)} m`;
+    $("spd").textContent = ms.speed.toFixed(0);
+    $("gear").textContent = main.gear[ms.i] || "N";
+    $("rpm").textContent = Math.round(main.rpm[ms.i]);
+    $("thr").firstElementChild.style.width = `${main.throttle[ms.i]}%`;
+    $("brk").firstElementChild.style.width = `${main.brake[ms.i]}%`;
+    $("thrv").textContent = `${Math.round(main.throttle[ms.i])}%`;
+    $("brkv").textContent = `${Math.round(main.brake[ms.i])}%`;
+    const c = REGISTRY.tracks[trackIdx].corners.find(c => ms.dist >= c.entry_m && ms.dist <= c.exit_m);
+    $("corner").textContent = c ? `${c.name}${c.dir ? ` (${c.dir === "L" ? "left" : "right"})` : ""}` : "";
+  }
+
+  function frame(now) {
+    if (playing) {
+      if (lastFrame !== null) tMs += (now - lastFrame) * rate;
+      lastFrame = now;
+      const end = +$("scrub").max;
+      if (tMs >= end) { tMs = end; setPlaying(false); }
+      dirty = true;
+    }
+    if (dirty && trackIdx >= 0) { render(); dirty = false; }
+    requestAnimationFrame(frame);
+  }
+  function setPlaying(p) { playing = p; lastFrame = null; $("play").textContent = p ? "Pause" : "Play"; }
+
+  // ---------- UI ----------
+  $("load").onclick = () => $("file").click();
+  $("loadDir").onclick = () => $("dir").click();
+  $("file").onchange = e => { loadFiles(e.target.files); e.target.value = ""; };
+  $("dir").onchange = e => { loadFiles(e.target.files); e.target.value = ""; };
+  let dragDepth = 0;
+  window.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); });
+  window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
+  window.addEventListener("dragover", e => e.preventDefault());
+  window.addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging"); loadFiles(e.dataTransfer.files); });
+
+  $("track").onchange = e => setTrack(+e.target.value);
+  $("play").onclick = () => { if (!playing && tMs >= +$("scrub").max) tMs = 0; setPlaying(!playing); };
+  $("restart").onclick = () => { tMs = 0; dirty = true; };
+  $("rate").onchange = e => { rate = +e.target.value; };
+  $("scrub").oninput = e => { tMs = +e.target.value; lastFrame = null; dirty = true; };
+  $("events").onchange = e => { eventLayer.visible = e.target.checked; };
+  $("labels").onchange = e => { cornerLayer.visible = e.target.checked; };
+  function startFollow() {
+    const main = mainLap(); dirty = true;
+    if (!$("follow").checked || !main) return;
+    const s = stateAt(main, tMs);
+    view.goTo({ target: new Point({ x: s.x, y: s.y, spatialReference: SR }), zoom: Math.max(view.zoom, 18) }, { animate: false });
+  }
+  $("follow").onchange = startFollow;
+  $("fit").onclick = () => { $("follow").checked = false; if (trackIdx >= 0) view.goTo(extentOf(REGISTRY.tracks[trackIdx]).clone().expand(1.15)); };
+  document.addEventListener("keydown", e => {
+    if (trackIdx < 0 || e.target.tagName === "SELECT" || e.target.tagName === "BUTTON") return;
+    if (e.code === "Space") { e.preventDefault(); $("play").click(); }
+    if (e.code === "ArrowRight") { tMs = Math.min(+$("scrub").max, tMs + 1000); dirty = true; }
+    if (e.code === "ArrowLeft") { tMs = Math.max(0, tMs - 1000); dirty = true; }
+  });
+  view.on("click", ev => view.hitTest(ev, { include: [cornerLayer] }).then(r => {
+    const g = r.results[0] && r.results[0].graphic, main = mainLap();
+    if (!g || !main) return;
+    tMs = timeAtDist(main, g.attributes.entry_m); setPlaying(false); dirty = true;
+  }));
+
+  $("ramp").style.background = `linear-gradient(to right, ${STOPS.map(c => `rgb(${c})`).join(",")})`;
+  $("foot").textContent += " " + [...new Set(REGISTRY.tracks.map(t => t.source))].join(" ") +
+    `; laps placed by fitting GT7 coordinates to it (${REGISTRY.tracks.map(t => `${t.name}: ${t.fit.rms_m} m RMS from the centreline`).join("; ")}).`;
+
+  // Test hook: a page that defines window.GT7_TEST_DOCS = [{name, doc}, ...] gets them loaded at start.
+  view.when(() => {
+    (window.GT7_TEST_DOCS || []).forEach(d => showStatus(addLapDoc(d.doc, d.name)));
+    if (window.GT7_TEST_AFTER) window.GT7_TEST_AFTER({ loadFiles, setTime: v => { tMs = v; dirty = true; }, follow: () => { $("follow").checked = true; startFollow(); } });
+  });
+  requestAnimationFrame(frame);
+});
+</script>
+</body>
+</html>
