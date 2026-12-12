@@ -136,6 +136,7 @@ Keep these headings and table layouts identical across sessions, so files can be
 - **The app:** `replay/index.html` uses the ArcGIS Maps SDK for JavaScript with World Imagery. Its **Load laps** button (or dropping several files on the map at once) reads `gt7-datalogger-lap` files in the browser. It holds at most three laps; extra files are skipped with a message, and there is deliberately no folder load.
   - It recognises the circuit by comparing the lap's GT7 coordinates with each registered circuit's outline, then zooms to it.
   - Laps on the same circuit replay together as shadow cars, synced by lap time, with a gap to the main lap at the same distance.
+  - Each shadow lap in the lap list has an offset bar: **Back** and **Forward** shift the car by the step in the box (seconds, default 1), **Actual** returns it to zero. The offset is shown above the bar. It moves the car, the gap readout and the playback end; the main lap is never offset.
   - A panel floating on the left compares the visible laps side by side, main lap in the first column: gap to the main lap at the same distance (red behind, light blue ahead), km/h, gear, rpm, and throttle and brake bars. The right-hand panel keeps loading, playback, the lap list and layer options.
   - Laps on unregistered circuits are rejected.
   - **3D scene:** drapes the lap lines, events and corner labels over World Imagery on World Elevation, and draws each car as a model scaled to the lap's `wheelbase_m`: open-wheel for Super Formula and similar cars, closed-body otherwise.

@@ -69,6 +69,14 @@
   .lap .nm { line-height: 1.25; }
   .lap .nm small { color: #999; display: block; }
   .lap button { padding: 2px 6px; font-size: 12px; }
+  .lap .offbar { grid-column: 1 / -1; display: flex; gap: 4px; align-items: center; margin-top: 3px;
+                 padding-top: 5px; border-top: 1px solid #333; font-size: 12px; }
+  .offbar input { width: 52px; background: #15171b; color: #eee; border: 1px solid #444; border-radius: 4px;
+                  padding: 2px 4px; font: inherit; text-align: right; }
+  .offbar input.bad { border-color: #f85149; }
+  .lap .offbar { flex-wrap: wrap; }
+  .offbar .offv { flex: 1 0 100%; order: -1; font-variant-numeric: tabular-nums; color: #bbb; }
+  .offbar .offv.on { color: #c9a227; font-weight: 600; }
   #status { font-size: 12px; color: #bbb; margin-top: 6px; }
   #status div { margin: 2px 0; }
   #status .bad { color: #f0a35e; }
@@ -248,6 +256,9 @@ require([
   const onTrack = () => laps.filter(l => l.track === trackIdx);
   const shown = () => onTrack().filter(l => l.visible);
   const mainLap = () => laps.find(l => l.key === mainKey);
+  // A shadow car's time offset in ms: + shows it further along its lap (ahead), - behind.
+  // The main lap is the reference and never offset.
+  const offOf = l => (l.key === mainKey ? 0 : l.offsetMs || 0);
 
   // ---------- track recognition ----------
   // GT7 positions are world coordinates fixed per circuit, so a lap is matched by how close
@@ -309,6 +320,7 @@ require([
       model: isOpenWheel(L) ? "formula" : "gt",
       wheelbase: L.wheelbase_m || CAR_MODELS[isOpenWheel(L) ? "formula" : "gt"].wheelbase,
       colour: CAR_COLOURS[colourNext++ % CAR_COLOURS.length], visible: true, match: m,
+      offsetMs: 0, stepS: "1",
       t: pick(S.t, v => v * 1000), dist: pick(S.dist), x: pick(X), y: pick(Y), hdg,
       speed: pick(S.speed), throttle: pick(S.throttle), brake: pick(S.brake),
       gear: pick(S.gear), rpm: pick(S.rpm),
@@ -431,15 +443,44 @@ require([
         <button data-act="main" title="Make this the main lap" ${l.key === mainKey ? "disabled" : ""}>Main</button>
         <button data-act="vis" title="Show or hide">${l.visible ? "Hide" : "Show"}</button>
         <button data-act="del" title="Remove this lap" aria-label="Remove this lap">×</button>
+        ${l.key === mainKey ? "" : `<div class="offbar" role="group" aria-label="Time offset for S${esc(l.session)} lap ${esc(l.number)}">
+          <button data-act="back" title="Move this car back by the step">Back</button>
+          <input type="text" inputmode="decimal" data-act="step" value="${esc(l.stepS)}" aria-label="Offset step in seconds" title="Step in seconds">
+          <span>s</span>
+          <button data-act="fwd" title="Move this car forward by the step">Forward</button>
+          <button data-act="zero" title="Return this car to its actual position">Actual</button>
+          <span class="offv" aria-live="polite"></span>
+        </div>`}
       </div>`).join("") +
       `<div class="row"><button id="clear">Remove all laps on this circuit</button></div>`;
     buildStats();
+    onTrack().forEach(showOffset);
+    updateEnd();
+  }
 
-    const ends = shown().map(l => l.t[l.t.length - 1]);
-    const end = ends.length ? Math.max(...ends) : 0;
+  // Playback runs until the last visible car finishes, allowing for offsets.
+  function updateEnd() {
+    const ends = shown().map(l => l.t[l.t.length - 1] - offOf(l));
+    const end = ends.length ? Math.max(0, ...ends) : 0;
     $("scrub").max = end; $("tend").textContent = fmt(end);
     tMs = Math.min(tMs, end);
     dirty = true;
+  }
+  function showOffset(l) {
+    const row = [...$("laps").querySelectorAll(".lap")].find(r => r.dataset.key === l.key);
+    const v = row && row.querySelector(".offv");
+    if (!v) return;
+    const o = l.offsetMs / 1000;
+    v.textContent = Math.abs(o) < 0.0005 ? "Offset 0.00 s (actual)"
+      : `Offset ${o > 0 ? "+" : "−"}${Math.abs(o).toFixed(2)} s (${o > 0 ? "ahead" : "behind"})`;
+    v.classList.toggle("on", Math.abs(o) >= 0.0005);
+  }
+  // Parses a step box: seconds, positive, comma or point decimal. Returns ms or null.
+  function stepMs(input) {
+    const v = parseFloat(String(input.value).trim().replace(",", "."));
+    const ok = isFinite(v) && v > 0;
+    input.classList.toggle("bad", !ok);
+    return ok ? Math.round(v * 1000) : null;
   }
 
   $("laps").addEventListener("click", e => {
@@ -458,9 +499,29 @@ require([
     if (!btn || !row) return;
     const l = laps.find(x => x.key === row.dataset.key);
     if (btn.dataset.act === "del") { laps.splice(laps.indexOf(l), 1); afterRemoval(); return; }
+    if (["back", "fwd", "zero"].includes(btn.dataset.act)) {
+      if (btn.dataset.act === "zero") l.offsetMs = 0;
+      else {
+        const step = stepMs(row.querySelector("input[data-act=step]"));
+        if (step === null) return;
+        l.offsetMs += btn.dataset.act === "fwd" ? step : -step;
+      }
+      showOffset(l); updateEnd();
+      return;
+    }
     if (btn.dataset.act === "main") { mainKey = l.key; l.visible = true; }
     if (btn.dataset.act === "vis") l.visible = !l.visible;
     redraw();
+  });
+
+  $("laps").addEventListener("input", e => {
+    if (e.target.dataset.act !== "step") return;
+    const l = laps.find(x => x.key === e.target.closest(".lap").dataset.key);
+    l.stepS = e.target.value; stepMs(e.target);
+  });
+  $("laps").addEventListener("keydown", e => { // Enter in the step box moves forward, Shift+Enter back
+    if (e.target.dataset.act !== "step" || e.key !== "Enter") return;
+    e.target.closest(".offbar").querySelector(`[data-act=${e.shiftKey ? "back" : "fwd"}]`).click();
   });
 
   // ---------- playback ----------
@@ -474,7 +535,7 @@ require([
     return lo;
   }
   function stateAt(l, t) {
-    const tt = Math.min(t, l.t[l.t.length - 1]);
+    const tt = Math.max(l.t[0], Math.min(t, l.t[l.t.length - 1]));
     const i = idxAt(l.t, tt), j = Math.min(i + 1, l.t.length - 1);
     const f = j === i ? 0 : (tt - l.t[i]) / (l.t[j] - l.t[i]);
     return { i, t: tt, x: lerp(l.x[i], l.x[j], f), y: lerp(l.y[i], l.y[j], f), hdg: angLerp(l.hdg[i], l.hdg[j], f),
@@ -760,7 +821,7 @@ require([
       if (l === main) return;
       // Gap: this lap's time at the main car's distance, minus the main car's time there. + is behind.
       if (!haveMain) { sc.gap.textContent = "–"; sc.gap.className = "c gapc"; return; }
-      const g = (timeAtDist(l, ms.dist) - ms.t) / 1000;
+      const g = (timeAtDist(l, ms.dist) - offOf(l) - ms.t) / 1000;
       sc.gap.textContent = `${g >= 0 ? "+" : "−"}${Math.abs(g).toFixed(2)} s`;
       sc.gap.className = `c gapc ${g > 0.005 ? "behind" : g < -0.005 ? "ahead" : ""}`;
     });
@@ -771,7 +832,7 @@ require([
     let ms = null;
     const states = {};
     vis.forEach(l => {
-      const s = stateAt(l, tMs);
+      const s = stateAt(l, tMs + offOf(l));
       states[l.key] = s;
       if (l === main) ms = s;
       if (!l.car3857) return;
@@ -948,6 +1009,7 @@ require([
   $("camReset").onclick = resetCamera;
   document.addEventListener("keydown", e => {
     if (trackIdx < 0 || e.target.tagName === "SELECT" || e.target.tagName === "BUTTON") return;
+    if (e.target.tagName === "INPUT" && e.target.type === "text") return; // typing a step
     if (e.code === "Space") { e.preventDefault(); $("play").click(); }
     if (e.target.closest && e.target.closest("#view")) return; // arrow keys move the map or camera there
     if (e.code === "ArrowRight") seek(e.shiftKey ? 5000 : 1000);
