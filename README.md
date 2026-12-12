@@ -54,6 +54,15 @@ A line map draws the driven path of every lap from `pos_x`/`pos_z`, with close-u
     - Camera presets: drone chase, chase cam 1 m behind the car, side view (left or right) and bird's eye.
     - Dragging, scrolling or keyboard navigation moves the camera, and it keeps following from the new position.
   - It opens from disk and needs internet access for the SDK, imagery and elevation.
+- **Analysis on the track:** a lap file can carry an `annotations` block, a sibling of `lap` with `"format": "gt7-lap-annotations"`. The app then draws the analysis on that lap's path, in 2D and 3D:
+  - Each **section** (`id`, `title`, `from_m`, `to_m`, `loss_s`, `kind`, `commentary`, `facts` as `[label, this lap, reference]` rows, `action`) becomes a corridor polygon coloured by `kind` and a bookmark in the bar along the bottom.
+  - A bookmark moves the replay to the section start, frames the section (in 3D, looking along the direction of travel) and opens the commentary in a popup docked under the comparison panel. The **Summary** bookmark lists every section by loss.
+  - Each **point** (`id`, `section`, `dist_m`, `kind`, `title`, `text`) gets a pulsing marker in 2D. In 3D it gets a neon beacon (beam, bobbing orb, ground ripple) drawn by the render node, with a clickable label at the orb.
+  - `kind` is `incident` (red), `brake` (orange), `throttle` (green), `line` (cyan) or `info` (gold).
+  - All distances are metres along the annotated lap's own `samples.dist`. Text can quote distances on another basis if `dist_basis` says so.
+  - **To make one:** write `sessions/<name>_annotations.json` (example: `sessions/2026-12-12_Lago-Maggiore_TT-Cup_lap-61_annotations.json`), then run
+    `uv run --isolated --no-project --managed-python python -I tools/annotate_lap.py raw/<Circuit>_<Car>/<lap>.json sessions/<name>_annotations.json sessions/<name>_annotated.json`.
+    It checks the distances and ids and writes an annotated copy; the raw lap is never edited. Load the `_annotated.json` file in the app.
 - **Car models:** `tools/make_car_models.py` writes each model twice, as `tools/ref/car_<name>.glb` and `tools/ref/car_<name>.json` (flat vertex arrays). `build_replay_app.py` embeds the `.json` arrays, and rebuilding the app is needed after either changes.
   - The app draws the cars itself, in a `RenderNode` inside the scene's render pass and from the same snapshot that sets the camera. That keeps the car and camera in step; layer graphics lag the camera and made the car surge back and forth.
   - Car height and pitch come from a smoothed World Elevation profile, queried once per lap.

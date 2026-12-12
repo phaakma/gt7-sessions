@@ -97,6 +97,33 @@
   .seg button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
   .seg button.on { background: #c9a227; color: #111; border-color: #c9a227; font-weight: 600; }
   .hint { color: #999; font-size: 11px; margin: 2px 0 6px; }
+  /* Analysis bookmarks along the bottom of the map */
+  #marks { position: absolute; left: 12px; right: 362px; bottom: 22px; z-index: 10; display: flex; gap: 8px; align-items: stretch;
+           overflow-x: auto; padding: 8px; box-sizing: border-box;
+           background: rgba(18, 20, 24, 0.9); border: 1px solid #333; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
+  #marks .mhead { flex: 0 0 auto; display: flex; flex-direction: column; justify-content: center; padding: 0 6px 0 2px;
+                  color: #aaa; font-size: 11px; line-height: 1.3; max-width: 150px; }
+  #marks .mhead b { color: #c9a227; font-size: 12px; }
+  .mk { flex: 0 0 auto; min-width: 112px; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left;
+        background: #22252b; border: 1px solid #3a3d44; border-left: 4px solid var(--k, #c9a227); border-radius: 6px; padding: 5px 9px; }
+  .mk:hover { background: #2c3038; }
+  .mk.on { background: #33373f; border-color: var(--k, #c9a227); box-shadow: 0 0 10px var(--k, #c9a227); }
+  .mk .mt { font-weight: 600; white-space: nowrap; }
+  .mk .ml { font-variant-numeric: tabular-nums; font-weight: 600; color: #f85149; }
+  .mk .md { color: #999; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* The docked popup sits in the left column, under the comparison panel and above the bookmarks.
+     The view's UI is inset by the view padding (440 px on the left), hence the negative offset. */
+  .esri-ui { overflow: visible !important; }
+  .esri-popup--is-docked-bottom-left { left: -428px !important; bottom: 4px !important; }
+  .esri-popup--is-docked-bottom-left .esri-popup__main-container { width: 420px !important; max-height: calc(100% - 238px) !important; }
+  .ann-pop p { margin: 0 0 8px; }
+  .ann-pop table { width: 100%; border-collapse: collapse; margin: 4px 0 10px; font-size: 12px; }
+  .ann-pop th, .ann-pop td { padding: 3px 6px; border-bottom: 1px solid #3a3d44; text-align: left; font-weight: 400; vertical-align: top; }
+  .ann-pop tr:first-child th { color: #aaa; font-weight: 600; }
+  .ann-pop td { font-variant-numeric: tabular-nums; }
+  .ann-pop th:first-child { color: #bbb; }
+  #annLegend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: #bbb; margin: 2px 0 4px; }
+  #annLegend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; box-shadow: 0 0 6px currentColor; }
 </style>
 </head>
 <body>
@@ -104,9 +131,11 @@
 <div id="empty">
   <b>Load laps to start.</b> Choose up to three gt7-datalogger lap files (<code>lap-NNN-id.json</code> or a single-lap export),
   or select them together and drop them on the map. Laps on the same circuit replay together: one main lap and up to two shadow cars.
+  A lap file with an analysis block (made by <code>tools/annotate_lap.py</code>) also shows the analysis on the track, with bookmarks along the bottom.
   <div id="known" style="margin-top:6px;color:#aaa"></div>
 </div>
 <div id="drop">Drop lap files to load them</div>
+<div id="marks" class="hidden" role="toolbar" aria-label="Analysis bookmarks"></div>
 <div id="stats" class="hidden" aria-label="Lap comparison">
   <div id="statsHead"><span id="corner"></span><span id="dnow">0 m</span></div>
   <div id="statGrid"></div>
@@ -174,14 +203,16 @@
       <label><input type="checkbox" id="lines" checked> Lap lines</label>
       <label><input type="checkbox" id="events" checked> Events</label>
       <label><input type="checkbox" id="labels" checked> Corners</label>
+      <label id="annLbl" class="hidden"><input type="checkbox" id="annot" checked> Analysis</label>
     </div>
+    <div id="annLegend" class="hidden"></div>
     <div class="row"><button id="fit">Zoom to circuit</button></div>
     <div id="legend">
       <div class="ramp" id="ramp"></div>
       <div class="ends"><span id="vmin"></span><span>main lap speed (km/h)</span><span id="vmax"></span></div>
     </div>
   </div>
-  <div class="foot" id="foot">Space play/pause, ←/→ ±1 s, Shift+←/→ ±5 s, Home to the start (when the map isn't focused), click a corner label to jump to it.</div>
+  <div class="foot" id="foot">Space play/pause, ←/→ ±1 s, Shift+←/→ ±5 s, Home to the start (when the map isn't focused), click a corner label to jump to it. Analysis bookmarks (bottom) move the replay to a section, frame it and open its commentary; click a highlighted section or marker on the track for the same.</div>
 </div>
 
 <script>
@@ -193,9 +224,9 @@ require([
   "esri/layers/ElevationLayer", "esri/Ground", "esri/Camera", "esri/core/reactiveUtils",
   "esri/layers/GraphicsLayer", "esri/Graphic", "esri/geometry/Point",
   "esri/geometry/Polyline", "esri/geometry/Extent", "esri/widgets/ScaleBar",
-  "esri/views/3d/webgl/RenderNode", "esri/views/3d/webgl", "esri/geometry/SpatialReference"
+  "esri/views/3d/webgl/RenderNode", "esri/views/3d/webgl", "esri/geometry/SpatialReference", "esri/geometry/Polygon"
 ], (Map, MapView, SceneView, Basemap, TileLayer, ElevationLayer, Ground, Camera, reactiveUtils,
-    GraphicsLayer, Graphic, Point, Polyline, Extent, ScaleBar, RenderNode, webgl, SpatialReference) => {
+    GraphicsLayer, Graphic, Point, Polyline, Extent, ScaleBar, RenderNode, webgl, SpatialReference, Polygon) => {
 
   // ---------- helpers ----------
   const $ = id => document.getElementById(id);
@@ -227,13 +258,30 @@ require([
   const eventLayer = new GraphicsLayer({ title: "Events", elevationInfo: DRAPE });
   const cornerLayer = new GraphicsLayer({ title: "Corners", elevationInfo: DRAPE });
   const carLayer = new GraphicsLayer({ title: "Cars (2D)" });
-  map.addMany([registryLayer, shadowLayer, lapLayer, eventLayer, cornerLayer, carLayer]);
+  // Analysis annotations from a lap file's `annotations` block: corridor polygons (both views),
+  // flat point markers (2D only) and floating point markers (3D only; the neon beacons under them
+  // are drawn by the render node).
+  const annotAreaLayer = new GraphicsLayer({ title: "Analysis sections", elevationInfo: DRAPE });
+  const annotPts2d = new GraphicsLayer({ title: "Analysis points (2D)", elevationInfo: DRAPE });
+  const annotPts3d = new GraphicsLayer({ title: "Analysis points (3D)", elevationInfo: { mode: "relative-to-ground" }, visible: false });
+  map.addMany([registryLayer, annotAreaLayer, shadowLayer, lapLayer, eventLayer, cornerLayer, annotPts2d, annotPts3d, carLayer]);
+  const POPUP = { dockEnabled: true, dockOptions: { buttonEnabled: false, breakpoint: false, position: "bottom-left" } };
 
   const extentOf = tr => new Extent({ xmin: tr.extent_3857[0], ymin: tr.extent_3857[1],
                                       xmax: tr.extent_3857[2], ymax: tr.extent_3857[3], spatialReference: SR });
   const allExtent = REGISTRY.tracks.map(extentOf).reduce((a, b) => a.union(b));
   const mapView = new MapView({ container: "view", map, extent: allExtent.clone().expand(1.3),
-                                constraints: { maxZoom: 21 }, padding: { right: 350, left: 440 } });
+                                constraints: { maxZoom: 21 }, padding: viewPadding(), popup: POPUP });
+  // Keep map content clear of the side panels, and of the bookmark bar when it shows.
+  // The bottom padding lifts the view's UI, including the Esri attribution, clear of the bar (22 px from the bottom).
+  function viewPadding() {
+    const bar = $("marks");
+    return { right: 350, left: 440, top: 0, bottom: bar.classList.contains("hidden") ? 0 : (bar.offsetHeight || 76) + 26 };
+  }
+  function applyPadding() {
+    const p = viewPadding();
+    [mapView, sceneView].forEach(v => { if (v && v.padding.bottom !== p.bottom) v.padding = p; });
+  }
   mapView.ui.add(new ScaleBar({ view: mapView, unit: "metric" }), "bottom-left");
   let view = mapView, sceneView = null, mode = "2d";
 
@@ -330,11 +378,20 @@ require([
         return { type: e.type, dist: e.start_dist, wheels: e.wheels || [], x: X[k], y: Y[k] };
       })
     };
+    const AN = doc.annotations;
+    let annNote = "";
+    if (AN && AN.format === "gt7-lap-annotations") {
+      lap.id = L.id;
+      lap.annotations = { title: AN.title || "", summary: AN.summary || "", compared: AN.compared_with || null,
+                          sections: (AN.sections || []).filter(s => isFinite(s.from_m) && isFinite(s.to_m) && s.to_m > s.from_m),
+                          points: (AN.points || []).filter(p => isFinite(p.dist_m)) };
+      annNote = ` Analysis: ${lap.annotations.sections.length} sections, ${lap.annotations.points.length} points.`;
+    }
     laps.push(lap);
     if (mode === "3d") loadProfile(lap);
     if (m.ti !== trackIdx) setTrack(m.ti, lap.key);
     else { if (!mainLap()) mainKey = lap.key; redraw(); }
-    return { ok: true, text: `Session ${lap.session} lap ${lap.number} (${fmt(lap.time_ms)}): ${trackLabel(tr)}${tr.placement === "arbitrary" ? " (GT7 original, placed for display only)" : ""}.` };
+    return { ok: true, text: `Session ${lap.session} lap ${lap.number} (${fmt(lap.time_ms)}): ${trackLabel(tr)}${tr.placement === "arbitrary" ? " (GT7 original, placed for display only)" : ""}.${annNote}` };
   }
 
   async function loadFiles(fileList) {
@@ -390,6 +447,7 @@ require([
   function redraw() {
     $("empty").classList.toggle("hidden", laps.length > 0);
     $("player").classList.toggle("hidden", trackIdx < 0);
+    drawAnnotations();
     if (trackIdx < 0) return;
 
     // Circuit picker: only circuits with laps loaded.
@@ -481,6 +539,203 @@ require([
     const ok = isFinite(v) && v > 0;
     input.classList.toggle("bad", !ok);
     return ok ? Math.round(v * 1000) : null;
+  }
+
+  // ---------- analysis annotations ----------
+  // A lap file may carry an `annotations` block (format gt7-lap-annotations, written by
+  // tools/annotate_lap.py): sections (from_m-to_m, loss, commentary) and points of interest (dist_m),
+  // all in metres along that lap's own samples.dist. They are drawn on that lap's path.
+  const KIND = { incident: { hex: "#ff3b5c", name: "Incident" }, brake: { hex: "#ff9f1c", name: "Braking" },
+                 throttle: { hex: "#39ff88", name: "Throttle" }, line: { hex: "#22d3ee", name: "Line" },
+                 info: { hex: "#c9a227", name: "Note" } };
+  const kindOf = k => KIND[k] || KIND.info;
+  const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const CORRIDOR_M = 13;   // half-width of a section polygon, ground metres
+  let annActive = null;    // id of the selected section or point ("__summary" for the overview)
+  let annSec = {};         // section id -> polygon graphic
+  let annPt2 = {}, annPt3 = {}; // point id -> marker graphic, 2D and 3D
+  let beacons = [];        // 3D neon markers drawn by the render node: {x, y, z, rgb, id, section, phase}
+  const annLap = () => onTrack().find(l => l.annotations);
+  const annOn = () => $("annot").checked;
+  const nf = v => Math.round(v).toLocaleString("en-NZ");
+  const lossTxt = v => isFinite(v) ? `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)} s` : "";
+  const htmlDiv = html => { const d = document.createElement("div"); d.className = "ann-pop"; d.innerHTML = html; return d; };
+
+  function posAt(l, d) { // position and heading on lap l at distance d along its own samples
+    const i = idxAt(l.dist, d), j = Math.min(i + 1, l.dist.length - 1);
+    const f = j === i || l.dist[j] === l.dist[i] ? 0 : Math.max(0, Math.min(1, (d - l.dist[i]) / (l.dist[j] - l.dist[i])));
+    return { x: lerp(l.x[i], l.x[j], f), y: lerp(l.y[i], l.y[j], f), hdg: angLerp(l.hdg[i], l.hdg[j], f) };
+  }
+  // A band of +/- half ground metres either side of the lap's path between distances a and b.
+  function corridor(l, a, b, half) {
+    const pts = [posAt(l, a)];
+    for (let i = 0; i < l.dist.length; i++) if (l.dist[i] > a && l.dist[i] < b) pts.push({ x: l.x[i], y: l.y[i], hdg: l.hdg[i] });
+    pts.push(posAt(l, b));
+    const left = [], right = [];
+    pts.forEach(p => {
+      const h = p.hdg * Math.PI / 180, k = half * mercScale(p.y), rx = Math.cos(h), ry = -Math.sin(h); // right-hand normal
+      left.push([p.x - rx * k, p.y - ry * k]); right.push([p.x + rx * k, p.y + ry * k]);
+    });
+    const ring = left.concat(right.reverse()); ring.push(ring[0]);
+    return new Polygon({ rings: [ring], spatialReference: SR });
+  }
+  function boxAround(x, y, groundM) {
+    const k = groundM * mercScale(y);
+    return new Extent({ xmin: x - k, ymin: y - k, xmax: x + k, ymax: y + k, spatialReference: SR });
+  }
+
+  function names(l) {
+    const A = l.annotations;
+    return { me: `Lap ${l.id}`, ref: A.compared && A.compared.lap_id ? `Lap ${A.compared.lap_id}` : "Reference" };
+  }
+  function sectionHtml(l, s) {
+    const n = names(l);
+    let h = `<p>${esc(s.commentary || "")}</p>`;
+    if (s.facts && s.facts.length)
+      h += `<table><tr><th></th><th>${esc(n.me)}</th><th>${esc(n.ref)}</th></tr>` +
+           s.facts.map(f => `<tr><th>${esc(f[0])}</th><td>${esc(f[1] ?? "")}</td><td>${esc(f[2] ?? "")}</td></tr>`).join("") + `</table>`;
+    if (s.action) h += `<p><b>Next time:</b> ${esc(s.action)}</p>`;
+    h += `<p style="color:#999;font-size:12px">${nf(s.from_m)}–${nf(s.to_m)} m into ${esc(n.me)}` +
+         `${isFinite(s.loss_s) ? ` · ${lossTxt(s.loss_s)} against ${esc(n.ref)}` : ""}</p>`;
+    return h;
+  }
+  function pointHtml(l, p) {
+    const s = p.section && l.annotations.sections.find(x => x.id === p.section);
+    return `<p>${esc(p.text || "")}</p><p style="color:#999;font-size:12px">${nf(p.dist_m)} m into ${esc(names(l).me)}` +
+           `${s ? ` · part of ${esc(s.title)}` : ""}</p>`;
+  }
+  function summaryHtml(l) {
+    const A = l.annotations, n = names(l);
+    const secs = [...A.sections].sort((a, b) => (b.loss_s || 0) - (a.loss_s || 0));
+    return `<p>${esc(A.summary || "")}</p><table><tr><th>Where</th><th>Loss</th></tr>` +
+      secs.map(s => `<tr><th>${esc(s.title)}</th><td>${esc(lossTxt(s.loss_s))}</td></tr>`).join("") + `</table>` +
+      `<p style="color:#999;font-size:12px">${esc(n.me)} ${fmt(l.time_ms)}${A.compared && A.compared.time_ms ? ` against ${esc(n.ref)} ${fmt(A.compared.time_ms)}` : ""}. Pick a bookmark below to go to each section.</p>`;
+  }
+  function haloSym(rgb, t, on) {
+    const f = 0.5 + 0.5 * Math.sin(t * 4);
+    return { type: "simple-marker", size: (on ? 30 : 22) + 12 * f, color: [...rgb, 0.12 + 0.22 * (1 - f)],
+             outline: { color: [...rgb, 0.95 - 0.55 * f], width: on ? 3 : 2 } };
+  }
+  const isActive = (id, section) => !!annActive && (annActive === id || (section && annActive === section));
+  const secActive = s => isActive(s.id) || (annLap() && annLap().annotations.points.some(p => p.section === s.id && p.id === annActive));
+  const secSym = (s, on) => { const rgb = rgbOf(kindOf(s.kind).hex);
+    return { type: "simple-fill", color: [...rgb, on ? 0.22 : 0.07], outline: { color: [...rgb, on ? 1 : 0.8], width: on ? 3 : 1.6 } }; };
+
+  function drawAnnotations() {
+    annotAreaLayer.removeAll(); annotPts2d.removeAll(); annotPts3d.removeAll();
+    annSec = {}; annPt2 = {}; annPt3 = {}; beacons = [];
+    const l = annLap(), A = l && l.annotations;
+    $("annLbl").classList.toggle("hidden", !A); $("annLegend").classList.toggle("hidden", !A);
+    $("marks").classList.toggle("hidden", !A || !annOn());
+    applyPadding();
+    if (!A) { $("marks").innerHTML = ""; annActive = null; return; }
+    const n = names(l);
+    const secs = [...A.sections].sort((a, b) => a.from_m - b.from_m);
+    const rank = {}; [...secs].sort((a, b) => (b.loss_s || 0) - (a.loss_s || 0)).forEach((s, i) => { rank[s.id] = i + 1; });
+    secs.forEach(s => {
+      const K = kindOf(s.kind), tpl = { title: `${s.title}${isFinite(s.loss_s) ? ` · ${lossTxt(s.loss_s)}` : ""}`, content: () => htmlDiv(sectionHtml(l, s)) };
+      const g = new Graphic({ geometry: corridor(l, s.from_m, s.to_m, CORRIDOR_M), attributes: { annId: s.id }, symbol: secSym(s, secActive(s)), popupTemplate: tpl });
+      annotAreaLayer.add(g); annSec[s.id] = g;
+      // Label beside the middle of the section, on the outside of the bend (net heading change decides).
+      let turn = 0;
+      for (let i = 1; i < l.dist.length; i++)
+        if (l.dist[i] > s.from_m && l.dist[i] <= s.to_m) turn += ((l.hdg[i] - l.hdg[i - 1] + 540) % 360) - 180;
+      const side = turn > 0 ? -1 : 1; // turning right: the outside is on the left
+      const m = posAt(l, (s.from_m + s.to_m) / 2), h = m.hdg * Math.PI / 180, k = side * (CORRIDOR_M + 30) * mercScale(m.y);
+      annotAreaLayer.add(new Graphic({ geometry: new Point({ x: m.x + Math.cos(h) * k, y: m.y - Math.sin(h) * k, spatialReference: SR }),
+        attributes: { annId: s.id }, popupTemplate: tpl,
+        symbol: { type: "text", text: `${s.title}  ${lossTxt(s.loss_s)}`, color: K.hex, haloColor: [0, 0, 0, 0.9], haloSize: 1.5, font: { size: 11, weight: "bold" } } }));
+    });
+    A.points.forEach(p => {
+      const rgb = rgbOf(kindOf(p.kind).hex), at = posAt(l, p.dist_m), attrs = { annId: p.id };
+      const tpl = { title: p.title, content: () => htmlDiv(pointHtml(l, p)) };
+      const pt = new Point({ x: at.x, y: at.y, spatialReference: SR });
+      const halo = new Graphic({ geometry: pt, attributes: attrs, popupTemplate: tpl, symbol: haloSym(rgb, 0, false) });
+      halo.pulse = { rgb, phase: Math.random() * 6, id: p.id, section: p.section };
+      const core = new Graphic({ geometry: pt, attributes: attrs, popupTemplate: tpl,
+        symbol: { type: "simple-marker", size: 11, color: [...rgb, 1], outline: { color: "white", width: 1.5 } } });
+      annotPts2d.addMany([halo, core, new Graphic({ geometry: pt, attributes: attrs, popupTemplate: tpl,
+        symbol: { type: "text", text: p.title, color: "white", haloColor: [...rgb.map(c => Math.round(c * 0.3)), 0.95], haloSize: 2,
+                  yoffset: 16, font: { size: 11, weight: "bold" } } })]);
+      annPt2[p.id] = core;
+      // 3D: a click target and a label floating where the beacon's orb is (the orb rises to 28 m or 48 px).
+      const pt3 = new Point({ x: at.x, y: at.y, z: 0, spatialReference: SR });
+      const hit = new Graphic({ geometry: pt3, attributes: attrs, popupTemplate: tpl, symbol: { type: "point-3d",
+        verticalOffset: { screenLength: 48, minWorldLength: 28, maxWorldLength: 1e6 },
+        symbolLayers: [{ type: "icon", resource: { primitive: "circle" }, size: 28, material: { color: [...rgb, 0.05] } }] } });
+      annotPts3d.addMany([hit, new Graphic({ geometry: pt3, attributes: attrs, popupTemplate: tpl, symbol: { type: "point-3d",
+        verticalOffset: { screenLength: 48, minWorldLength: 28, maxWorldLength: 1e6 }, // same anchor as the orb; text sits above it
+        symbolLayers: [{ type: "text", text: p.title, size: 11, material: { color: "white" }, verticalAlignment: "bottom",
+                         halo: { color: [...rgb.map(c => Math.round(c * 0.3)), 0.95], size: 1.5 }, font: { weight: "bold" } }] } })]);
+      annPt3[p.id] = hit;
+      beacons.push({ x: at.x, y: at.y, dist: p.dist_m, rgb: rgb.map(c => c / 255), id: p.id, section: p.section, phase: Math.random() });
+    });
+
+    const gap = A.compared && A.compared.time_ms ? (l.time_ms - A.compared.time_ms) / 1000 : null;
+    $("marks").innerHTML =
+      `<div class="mhead"><b>${esc(n.me)} vs ${esc(n.ref)}</b><span>${secs.length} sections in lap order; #1 is the biggest loss</span></div>` +
+      `<button class="mk" data-ann="__summary" style="--k:#c9a227" title="Whole-lap summary"><span class="mt">Summary</span>` +
+      `<span class="ml">${gap === null ? "" : lossTxt(gap)}</span><span class="md">whole lap</span></button>` +
+      secs.map(s => `<button class="mk" data-ann="${esc(s.id)}" style="--k:${kindOf(s.kind).hex}" title="${esc(s.title)} (${kindOf(s.kind).name.toLowerCase()})">` +
+        `<span class="mt">${esc(s.title)}</span><span class="ml">${esc(lossTxt(s.loss_s))}</span>` +
+        `<span class="md">#${rank[s.id]} · ${nf(s.from_m)}–${nf(s.to_m)} m</span></button>`).join("");
+    const kinds = [...new Set([...A.sections, ...A.points].map(x => x.kind || "info"))];
+    $("annLegend").innerHTML = kinds.map(k => `<span><i style="color:${kindOf(k).hex};background:${kindOf(k).hex}"></i>${esc(kindOf(k).name)}</span>`).join("");
+    annVisibility(); styleActive();
+  }
+  function annVisibility() {
+    const on = annOn();
+    annotAreaLayer.visible = on; annotPts2d.visible = on && mode === "2d"; annotPts3d.visible = on && mode === "3d";
+    const has = !!annLap();
+    if ($("marks").classList.contains("hidden") === (has && on)) { $("marks").classList.toggle("hidden", !(has && on)); applyPadding(); }
+    dirty = true;
+  }
+  function styleActive() {
+    const l = annLap(); if (!l) return;
+    l.annotations.sections.forEach(s => { const g = annSec[s.id]; if (g) g.symbol = secSym(s, secActive(s)); });
+    $("marks").querySelectorAll(".mk").forEach(b => {
+      const on = b.dataset.ann === annActive ||
+        l.annotations.points.some(p => p.id === annActive && p.section === b.dataset.ann);
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+      if (on) b.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+  }
+  function setActive(id) { annActive = id; styleActive(); dirty = true; }
+
+  // Bookmark: put the replay at the start of the section, frame it and open its commentary.
+  function focusAnn(id) {
+    const l = annLap(); if (!l) return;
+    const A = l.annotations;
+    setActive(id);
+    $("follow").checked = false;
+    if (mode === "3d") { $("cam").value = "free"; resetCamera(); }
+    if (id === "__summary") {
+      const ext = extentOf(REGISTRY.tracks[trackIdx]);
+      view.goTo(mode === "3d" ? { target: ext.clone().expand(1.05), tilt: 40 } : ext.clone().expand(1.1));
+      view.openPopup({ title: A.title || "Analysis", content: htmlDiv(summaryHtml(l)), location: ext.center });
+      return;
+    }
+    const s = A.sections.find(x => x.id === id), p = !s && A.points.find(x => x.id === id);
+    if (!s && !p) return;
+    const from = s ? s.from_m : p.dist_m - 80, to = s ? s.to_m : p.dist_m + 80;
+    tMs = Math.max(0, Math.min(+$("scrub").max, timeAtDist(l, Math.max(l.dist[0], from)) - offOf(l)));
+    setPlaying(false); lastFrame = null; dirty = true;
+    const a = posAt(l, from), b = posAt(l, to);
+    const hdg = (Math.atan2(b.x - a.x, b.y - a.y) * 180 / Math.PI + 360) % 360;
+    const g = s ? annSec[id] : (mode === "3d" ? annPt3[id] : annPt2[id]);
+    const ext = s ? g.geometry.extent.clone().expand(1.35) : boxAround(g.geometry.x, g.geometry.y, 110);
+    // In 3D look along the direction of travel, from behind and above the section.
+    view.goTo(mode === "3d" ? { target: ext, heading: hdg, tilt: 58 } : ext).catch(() => {});
+    view.openPopup({ features: [g], location: s ? ext.center : g.geometry });
+  }
+  $("marks").addEventListener("click", e => { const b = e.target.closest(".mk"); if (b) focusAnn(b.dataset.ann); });
+  $("annot").onchange = () => { annVisibility(); if (!annOn() && view.popup) view.closePopup(); };
+  // Clicking a section or point on the map selects its bookmark too.
+  function watchPopup(v) {
+    reactiveUtils.watch(() => v.popup && v.popup.selectedFeature, g => {
+      const id = g && g.attributes && g.attributes.annId;
+      if (id && id !== annActive) setActive(id);
+    });
   }
 
   $("laps").addEventListener("click", e => {
@@ -748,6 +1003,114 @@ require([
     }
     (window.__smooth = window.__smooth || []).push([performance.now(), sx, sy, eyeErr, p.z]);
   }
+  // ---------- 3D neon beacons for analysis points ----------
+  // Each point gets a glowing beam rising from the track, an orb bobbing at the top and a ripple
+  // spreading on the ground, all additive so they glow. Sizes are the larger of a world size and a
+  // screen size, so the beacons stay visible when the camera is far away.
+  const BVS = `#version 300 es
+    in vec2 aUV;
+    uniform mat4 uMV; uniform mat4 uP; uniform int uKind;
+    uniform float uPxK; uniform float uT; uniform float uScale; uniform float uPhase;
+    out vec2 vUV; out float vF;
+    void main() {
+      vUV = aUV; vF = 0.0;
+      vec4 b = uMV * vec4(0.0, 0.0, 0.0, 1.0);
+      float pxb = max(-b.z, 1.0) * uPxK;          // metres per screen pixel at the base
+      float H = max(28.0, 48.0 * pxb);            // orb height: 28 m or 48 px (matches the 3D markers)
+      vec4 p;
+      if (uKind == 0) {                           // beam, a camera-facing ribbon from base to orb
+        vec4 t = uMV * vec4(0.0, 0.0, H, 1.0);
+        float f = aUV.y * 0.5 + 0.5;
+        p = mix(b, t, f); vF = f;
+        vec2 d = t.xy - b.xy; d = length(d) > 1e-5 ? normalize(d) : vec2(0.0, 1.0);
+        p.xy += vec2(-d.y, d.x) * aUV.x * max(0.7, 6.0 * max(-p.z, 1.0) * uPxK) * uScale;
+      } else if (uKind == 1) {                    // orb, a billboard
+        float bob = sin(uT * 2.4 + uPhase * 6.283) * 0.07 * H;
+        p = uMV * vec4(0.0, 0.0, H + bob, 1.0);
+        float r = max(3.5, 24.0 * max(-p.z, 1.0) * uPxK) * uScale * (1.0 + 0.15 * sin(uT * 5.0 + uPhase * 6.283));
+        p.xy += aUV * r;
+      } else {                                    // ground ripple, flat on the track
+        vF = fract(uT * 0.6 + uPhase);
+        float R = max(14.0, 40.0 * pxb) * (0.1 + vF) * uScale;
+        p = uMV * vec4(aUV * R, 0.4, 1.0);
+      }
+      gl_Position = uP * p;
+    }`;
+  const BFS = `#version 300 es
+    precision highp float; precision highp int;
+    in vec2 vUV; in float vF;
+    uniform int uKind; uniform vec3 uCol; uniform float uT; uniform float uGlow;
+    out vec4 frag;
+    void main() {
+      float a; vec3 c = uCol;
+      if (uKind == 0) {
+        float s = 1.0 - abs(vUV.x);
+        float flow = 0.7 + 0.3 * sin(uT * 6.0 - vF * 14.0);   // light running up the beam
+        a = s * s * (0.25 + 0.75 * vF) * flow;
+        c = mix(uCol, vec3(1.0), pow(s, 10.0) * 0.7);
+      } else if (uKind == 1) {
+        float r = length(vUV);
+        if (r > 1.0) discard;
+        float core = smoothstep(0.4, 0.05, r);
+        a = min(1.0, pow(1.0 - r, 1.6) + core);
+        c = mix(uCol, vec3(1.0), core * 0.85);
+      } else {
+        float r = length(vUV);
+        a = smoothstep(0.14, 0.0, abs(r - 0.86)) * (1.0 - vF) * 0.9;
+      }
+      a = min(1.0, a * uGlow);
+      frag = vec4(c * a, a);
+    }`;
+  function initBeaconGL(node, gl) {
+    const sh = (type, src) => {
+      const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o);
+      if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o));
+      return o;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, BVS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, BFS));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "aUV"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    const u = n => gl.getUniformLocation(prog, n);
+    node.bcn = { prog, vao, uMV: u("uMV"), uP: u("uP"), uKind: u("uKind"), uPxK: u("uPxK"), uT: u("uT"), uScale: u("uScale"),
+                 uPhase: u("uPhase"), uCol: u("uCol"), uGlow: u("uGlow") };
+  }
+  function beaconZ(b) {
+    const l = annLap();
+    if (l && l.zs) { const i = idxAt(l.dist, b.dist), j = Math.min(i + 1, l.dist.length - 1);
+      const f = j === i || l.dist[j] === l.dist[i] ? 0 : Math.max(0, Math.min(1, (b.dist - l.dist[i]) / (l.dist[j] - l.dist[i])));
+      return lerp(l.zs[i], l.zs[j], f); }
+    return groundAt(b.x, b.y);
+  }
+  function drawBeacons(node, gl) {
+    if (!node.bcn) initBeaconGL(node, gl);
+    const B = node.bcn, cam = node.camera, V = cam.viewMatrix, P = cam.projectionMatrix;
+    gl.useProgram(B.prog); gl.bindVertexArray(B.vao);
+    gl.uniformMatrix4fv(B.uP, false, new Float32Array(P));
+    gl.uniform1f(B.uPxK, 2 / (P[5] * Math.max(1, sceneView.height)));
+    gl.uniform1f(B.uT, (performance.now() / 1000) % 3600);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); // additive colour, keep alpha
+    for (const b of beacons) {
+      // Height: the annotated lap's smoothed terrain profile (the one the cars sit on), else the rendered
+      // terrain. Never cached, since the sampler gives coarse heights until the finest tiles load.
+      const z = beaconZ(b);
+      if (z === null) continue;
+      const T = webgl.renderCoordinateTransformAt(sceneView, [b.x, b.y, z], WM, null);
+      gl.uniformMatrix4fv(B.uMV, false, new Float32Array(mul4(V, T)));
+      gl.uniform3fv(B.uCol, b.rgb);
+      const on = isActive(b.id, b.section);
+      gl.uniform1f(B.uScale, on ? 1.3 : 1); gl.uniform1f(B.uGlow, on ? 1.5 : 1); gl.uniform1f(B.uPhase, b.phase);
+      for (const k of [2, 0, 1]) { gl.uniform1i(B.uKind, k); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    }
+    gl.bindVertexArray(null); gl.depthMask(true); gl.disable(gl.BLEND);
+  }
+
   let lastCamSet = null;
   function makeCarNode() {
     try {
@@ -759,6 +1122,7 @@ require([
           try {
             if (!this.car) initCarGL(this, gl);
             if (carPoses.length) drawCars(this, gl);
+            if (beacons.length && annotPts3d.visible) drawBeacons(this, gl);
           } catch (err) {
             if (!this.failed) showStatus({ ok: false, text: `3D cars could not be drawn (${err.message}).` });
             this.failed = true;
@@ -883,6 +1247,15 @@ require([
     // In 3D, keep refreshing while paused until terrain heights have loaded for every lap.
     if (mode === "3d" && !playing && onTrack().some(l => !l.zs) && now - (frame.last3d || 0) > 250) { frame.last3d = now; dirty = true; }
     if (dirty && trackIdx >= 0) { render(); dirty = false; }
+    // Analysis markers animate: the 3D beacons on every frame, the 2D halos at about 15 Hz.
+    if (beacons.length && annOn()) {
+      if (mode === "3d" && carNode) carNode.requestRender();
+      if (mode === "2d" && now - (frame.lastPulse || 0) > 66) {
+        frame.lastPulse = now;
+        annotPts2d.graphics.forEach(g => { if (g.pulse)
+          g.symbol = haloSym(g.pulse.rgb, now / 1000 + g.pulse.phase, isActive(g.pulse.id, g.pulse.section)); });
+      }
+    }
     requestAnimationFrame(frame);
   }
   const PLAY_ICON = "M7 4.5v15l12.5-7.5z", PAUSE_ICON = "M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z";
@@ -908,6 +1281,8 @@ require([
     $("follow").checked = false;
     $("rate").value = "1"; rate = 1;
     $("cam").value = "drone";
+    $("annot").checked = true; annActive = null;
+    if (view.popup) view.closePopup();
     $("progress").textContent = ""; $("status").innerHTML = "";
     $("laps").innerHTML = ""; $("statGrid").innerHTML = ""; $("stats").classList.add("hidden");
     redraw();
@@ -950,15 +1325,17 @@ require([
     });
   }
   mapView.on("click", onViewClick);
+  watchPopup(mapView);
   function makeSceneView() {
     sceneView = new SceneView({
-      map, padding: { right: 350, left: 440 }, qualityProfile: "high",
+      map, padding: viewPadding(), qualityProfile: "high", popup: POPUP,
       // The default collision keeps the camera metres above the ground, which rules out a chase cam.
       // cameraFor() keeps it at least 0.6 m above the terrain instead.
       constraints: { collision: { enabled: false } },
       environment: { atmosphereEnabled: true, starsEnabled: false, lighting: { type: "virtual" } }
     });
     sceneView.on("click", onViewClick);
+    watchPopup(sceneView);
     makeCarNode();
     // While the user drags, scrolls or uses the keyboard, stop steering the camera; afterwards, keep
     // following from wherever they left it. Keyboard navigation doesn't always flag the view as
@@ -1005,6 +1382,9 @@ require([
       view.goTo({ target: new Point({ x: s.x, y: s.y, spatialReference: SR }), zoom: 17 }, { animate: false });
     } else if (vp) view.viewpoint = vp;
     carLayer.visible = m === "2d";
+    annVisibility();
+    if (mapView.popup && mapView.popup.visible) mapView.closePopup();
+    if (sceneView && sceneView.popup && sceneView.popup.visible) sceneView.closePopup();
     if (m === "3d") onTrack().forEach(loadProfile); else carPoses = [];
     $("m2d").classList.toggle("on", m === "2d"); $("m3d").classList.toggle("on", m === "3d");
     $("m2d").setAttribute("aria-pressed", m === "2d"); $("m3d").setAttribute("aria-pressed", m === "3d");
@@ -1037,7 +1417,13 @@ require([
   // Test hook: a page that defines window.GT7_TEST_DOCS = [{name, doc}, ...] gets them loaded at start.
   mapView.when(() => {
     (window.GT7_TEST_DOCS || []).forEach(d => showStatus(addLapDoc(d.doc, d.name)));
-    if (window.GT7_TEST_AFTER) window.GT7_TEST_AFTER({ loadFiles, setMode, lapZ: () => mainLap() && mainLap().zs,
+    if (window.GT7_TEST_AFTER) window.GT7_TEST_AFTER({ loadFiles, setMode, focusAnn, annActive: () => annActive,
+      annAt: (id, zUp = 0) => { const l = annLap(), A = l && l.annotations; if (!A) return null;
+        const s = A.sections.find(x => x.id === id), p = A.points.find(x => x.id === id);
+        const at = posAt(l, s ? (s.from_m + s.to_m) / 2 : p.dist_m);
+        const z = mode === "3d" ? (beaconZ({ x: at.x, y: at.y, dist: s ? (s.from_m + s.to_m) / 2 : p.dist_m }) || 0) + zUp : undefined;
+        const sp = view.toScreen(new Point({ x: at.x, y: at.y, z, spatialReference: SR })); return sp && { x: sp.x, y: sp.y }; },
+      popupOpen: () => !!(view.popup && view.popup.visible), popupTitle: () => view.popup && view.popup.title, lapZ: () => mainLap() && mainLap().zs,
       debug: () => JSON.stringify({ cam: sceneView && sceneView.camera && sceneView.camera.toJSON(), ready: sceneView && sceneView.ready,
                                     sr: sceneView && sceneView.spatialReference && sceneView.spatialReference.wkid, offset: camOffset,
                                     ground: mainLap() ? groundAt(stateAt(mainLap(), tMs).x, stateAt(mainLap(), tMs).y) : null,

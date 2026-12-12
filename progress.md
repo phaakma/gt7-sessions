@@ -7,6 +7,7 @@ Compare rows only for the same circuit, layout and car.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-11 | 6 | Gilles-Villeneuve | SF19 | 1:22.562 | 1:26.410 | 4.94 s | 2 | 2 | 3 | T1 brake ~106 m before apex on best lap (late braking caused both spins); T7 min 140.5 km/h; T14 loss range 0.24–1.42 s |
 | 2026-12-12 | 10 | Lake Louise Short Track (Reverse) | Jimny XC '18 | 1:25.896 | 1:29.786 (counting 1:27.841) | 4.41 s (counting 2.75 s) | 1 | 0 | 3 | T5 min 112.4 km/h / 4.548 s / spread 1.411 s; T6 min 98.8 km/h / 4.847 s / spread 1.622 s; T7 min 74.0 km/h / 7.085 s / spread 0.955 s. 3-lap race; see session-10_v2 review |
+| 2026-12-12 | 16 | Lago Maggiore (Full Course) | Audi TT Cup '16 | 2:14.408 | n/a (only lap 61 exported) | n/a | n/a | 0 | 0 (T6 exit: two wheels off, 121.8 → 95.7 km/h, ~2 s) | T17 min 125.5 km/h; T14 min 138.1 km/h; T6 min 95.1 km/h after kerb strike. Single-lap export, no corner times. Compared against reference lap 68 (2:06.392); see lap-61-vs-ref-lap-68 review |
 | 2026-12-12 | 18 | Lago Maggiore (Full Course) | Audi TT Cup '16 | 2:15.332 | 2:18.724 (counting 2:17.654) | 7.04 s (counting 2.23 s) | 1 | 0 (2 big moments, T14 exit) | 2 | T14 min 130.2 km/h / 3.767 s / spread 0.159 s; T13 approach best 6.046 s (10.3–10.6 s on incident laps); T17 min 138.8 km/h / 3.523 s / spread 0.792 s; T6 min 145.6 km/h / 3.288 s / spread 0.234 s. 4-lap race vs humans, P9/12, BoP on |
 
 ## Car comparison notes
