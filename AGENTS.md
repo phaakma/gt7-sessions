@@ -133,9 +133,10 @@ Keep these headings and table layouts identical across sessions, so files can be
 
 ## Map replay on real imagery (real circuits only)
 - Only real-world circuits can be placed on World Imagery. Of the circuits driven so far, only **Circuit Gilles-Villeneuve** is real. Lago Maggiore and the Lake Louise layout are GT7 originals, so don't georeference them.
-- **The app:** `replay/index.html` uses the ArcGIS Maps SDK for JavaScript with World Imagery. Its **Load laps** and **Load folder** buttons (or drag and drop) read `gt7-datalogger-lap` files in the browser.
+- **The app:** `replay/index.html` uses the ArcGIS Maps SDK for JavaScript with World Imagery. Its **Load laps** button (or dropping several files on the map at once) reads `gt7-datalogger-lap` files in the browser. It holds at most three laps; extra files are skipped with a message, and there is deliberately no folder load.
   - It recognises the circuit by comparing the lap's GT7 coordinates with each registered circuit's outline, then zooms to it.
   - Laps on the same circuit replay together as shadow cars, synced by lap time, with a gap to the main lap at the same distance.
+  - A panel floating on the left compares the visible laps side by side, main lap in the first column: gap to the main lap at the same distance (red behind, light blue ahead), km/h, gear, rpm, and throttle and brake bars. The right-hand panel keeps loading, playback, the lap list and layer options.
   - Laps on unregistered circuits are rejected.
   - **3D scene:** drapes the lap lines, events and corner labels over World Imagery on World Elevation, and draws each car as a model scaled to the lap's `wheelbase_m`: open-wheel for Super Formula and similar cars, closed-body otherwise.
     - Camera presets: drone chase, chase cam 1 m behind the car, side view (left or right) and bird's eye.

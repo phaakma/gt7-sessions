@@ -24,28 +24,40 @@
   :focus-visible { outline: 2px solid #c9a227; outline-offset: 1px; }
   input[type=range] { width: 100%; accent-color: #c9a227; }
   .clock { font-variant-numeric: tabular-nums; display: flex; justify-content: space-between; color: #bbb; font-size: 12px; }
-  .readout { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin: 8px 0 6px; }
-  .tile { background: #22252b; border-radius: 6px; padding: 6px 8px; }
-  .tile .k { color: #999; font-size: 11px; }
-  .tile .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .bar { height: 8px; background: #2c2f36; border-radius: 4px; overflow: hidden; flex: 1; }
-  .bar > div { height: 100%; width: 0; }
-  #thr > div { background: #3fb950; }
-  #brk > div { background: #f85149; }
-  .pedal { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; color: #bbb; }
-  .pedal span:first-child { width: 58px; }
-  .pedal span:last-child { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
-  #corner { color: #c9a227; font-weight: 600; min-height: 18px; margin-top: 4px; }
+  #stats {
+    position: absolute; top: 12px; left: 12px; z-index: 10; width: 420px; box-sizing: border-box;
+    background: rgba(18, 20, 24, 0.9); border: 1px solid #333; border-radius: 8px;
+    padding: 10px 12px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.5);
+  }
+  #statsHead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+  #corner { color: #c9a227; font-weight: 600; font-size: 15px; min-height: 20px; }
+  #dnow { color: #bbb; font-variant-numeric: tabular-nums; }
+  #statGrid { display: grid; grid-template-columns: 64px repeat(var(--cols, 1), minmax(0, 1fr)); column-gap: 8px; row-gap: 3px; align-items: center; }
+  #statGrid .k { color: #999; font-size: 12px; }
+  #statGrid .c { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+  #statGrid .c.main { color: #fff; }
+  #statGrid .hd { font-size: 12px; font-weight: 600; display: flex; gap: 5px; align-items: center; justify-content: flex-end;
+                  padding-bottom: 4px; border-bottom: 2px solid var(--sw, #555); white-space: nowrap; overflow: hidden; }
+  #statGrid .hd small { color: #c9a227; font-weight: 600; }
+  #statGrid .big { font-size: 26px; line-height: 1.1; }
+  #statGrid .mid { font-size: 18px; }
+  #statGrid .gapc { font-size: 18px; border-radius: 4px; padding: 1px 6px; }
+  #statGrid .gapc.ahead { color: #7dd3fc; } #statGrid .gapc.behind { color: #f85149; }
+  #statGrid .gapc.main { color: #999; font-size: 13px; font-weight: 400; }
+  .pbar { display: flex; align-items: center; gap: 6px; }
+  .pbar .bar { height: 10px; background: #2c2f36; border-radius: 4px; overflow: hidden; flex: 1; }
+  .pbar .bar > div { height: 100%; width: 0; }
+  .pbar.thr .bar > div { background: #3fb950; }
+  .pbar.brk .bar > div { background: #f85149; }
+  .pbar span { width: 34px; text-align: right; font-size: 12px; color: #ccc; }
   #laps { display: flex; flex-direction: column; gap: 4px; }
-  .lap { display: grid; grid-template-columns: 14px 1fr auto auto auto auto; gap: 5px; align-items: center;
+  .lap { display: grid; grid-template-columns: 14px 1fr auto auto auto; gap: 5px; align-items: center;
          background: #22252b; border-radius: 6px; padding: 5px 7px; border: 1px solid transparent; }
   .lap.main { border-color: #c9a227; }
   .lap .sw { width: 12px; height: 12px; border-radius: 3px; border: 1px solid #000; }
   .lap .nm { line-height: 1.25; }
   .lap .nm small { color: #999; display: block; }
-  .lap .gap { font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
   .lap button { padding: 2px 6px; font-size: 12px; }
-  .ahead { color: #3fb950; } .behind { color: #f85149; }
   #status { font-size: 12px; color: #bbb; margin-top: 6px; }
   #status div { margin: 2px 0; }
   #status .bad { color: #f0a35e; }
@@ -71,18 +83,20 @@
 <body>
 <div id="view"></div>
 <div id="empty">
-  <b>Load laps to start.</b> Choose one or more gt7-datalogger lap files (<code>lap-NNN-id.json</code> or a single-lap export),
-  or drop them on the map. Laps on the same circuit replay together, with the others as shadow cars.
+  <b>Load laps to start.</b> Choose up to three gt7-datalogger lap files (<code>lap-NNN-id.json</code> or a single-lap export),
+  or select them together and drop them on the map. Laps on the same circuit replay together: one main lap and up to two shadow cars.
   <div id="known" style="margin-top:6px;color:#aaa"></div>
 </div>
 <div id="drop">Drop lap files to load them</div>
+<div id="stats" class="hidden" aria-label="Lap comparison">
+  <div id="statsHead"><span id="corner"></span><span id="dnow">0 m</span></div>
+  <div id="statGrid"></div>
+</div>
 <div id="panel">
   <h1>GT7 lap replay</h1>
   <div class="row">
     <button class="primary" id="load">Load laps…</button>
-    <button id="loadDir" title="Load every lap file in a session export folder">Load folder…</button>
     <input type="file" id="file" accept=".json,application/json" multiple class="hidden">
-    <input type="file" id="dir" webkitdirectory multiple class="hidden">
   </div>
   <div id="progress" style="font-size:12px;color:#ddd;margin-top:6px"></div>
   <div id="status"></div>
@@ -120,20 +134,10 @@
       </select>
     </div>
     <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="Time into the lap">
-    <div class="clock"><span id="tnow">0:00.000</span><span id="dnow">0 m</span><span id="tend"></span></div>
+    <div class="clock"><span id="tnow">0:00.000</span><span id="tend"></span></div>
 
-    <h2>Laps (gap to main lap at the same distance; + is behind)</h2>
+    <h2>Laps (up to 3)</h2>
     <div id="laps"></div>
-
-    <h2 id="mainTitle">Main lap</h2>
-    <div class="readout">
-      <div class="tile"><div class="k">km/h</div><div class="v" id="spd">–</div></div>
-      <div class="tile"><div class="k">Gear</div><div class="v" id="gear">–</div></div>
-      <div class="tile"><div class="k">rpm</div><div class="v" id="rpm" style="font-size:16px">–</div></div>
-    </div>
-    <div class="pedal"><span>Throttle</span><div class="bar" id="thr"><div></div></div><span id="thrv">0%</span></div>
-    <div class="pedal"><span>Brake</span><div class="bar" id="brk"><div></div></div><span id="brkv">0%</span></div>
-    <div id="corner"></div>
 
     <div class="row checks" style="flex-wrap:wrap">
       <label id="followLbl"><input type="checkbox" id="follow"> Follow main car</label>
@@ -172,6 +176,7 @@ require([
   const CAR_COLOURS = ["#ffffff", "#22d3ee", "#f472b6", "#a3e635", "#fb923c", "#a78bfa", "#facc15", "#f87171", "#2dd4bf"];
   const NBINS = 16;
   const STEP = 3; // 60 Hz -> 20 Hz
+  const MAX_LAPS = 3; // one main lap and up to two shadow cars
   function rampColour(f) {
     f = Math.max(0, Math.min(1, f)) * (STOPS.length - 1);
     const i = Math.min(STOPS.length - 2, Math.floor(f)), r = f - i;
@@ -198,7 +203,7 @@ require([
                                       xmax: tr.extent_3857[2], ymax: tr.extent_3857[3], spatialReference: SR });
   const allExtent = REGISTRY.tracks.map(extentOf).reduce((a, b) => a.union(b));
   const mapView = new MapView({ container: "view", map, extent: allExtent.clone().expand(1.3),
-                                constraints: { maxZoom: 21 }, padding: { right: 350 } });
+                                constraints: { maxZoom: 21 }, padding: { right: 350, left: 440 } });
   mapView.ui.add(new ScaleBar({ view: mapView, unit: "metric" }), "bottom-left");
   let view = mapView, sceneView = null, mode = "2d";
 
@@ -255,6 +260,8 @@ require([
     const key = `${L.session_id}-${L.id}`;
     if (laps.some(l => l.key === key))
       return { ok: false, text: `${fileName}: session ${L.session_id} lap ${L.number} is already loaded.` };
+    if (laps.length >= MAX_LAPS)
+      return { ok: false, text: `${fileName}: ${MAX_LAPS} laps are already loaded. Remove one before loading session ${L.session_id} lap ${L.number}.` };
     if (!S || !S.pos_x || !S.pos_x.length)
       return { ok: false, text: `${fileName}: no position samples.` };
     const m = recognise(S.pos_x, S.pos_z);
@@ -298,7 +305,7 @@ require([
 
   async function loadFiles(fileList) {
     const files = [...fileList].filter(f => /\.json$/i.test(f.name))
-      .sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name));
+      .sort((a, b) => a.name.localeCompare(b.name));
     const prog = $("progress");
     $("status").innerHTML = "";
     if (!files.length) { prog.textContent = "No .json files selected."; return; }
@@ -400,13 +407,12 @@ require([
         <span class="sw" style="background:${l.colour}"></span>
         <span class="nm">S${esc(l.session)} · lap ${esc(l.number)} · ${fmt(l.time_ms)}${l.counts === false ? " *" : ""}
           <small>${esc(l.car)}${l.offTrack ? ` · ${esc(l.offTrack)} off-track` : ""}</small></span>
-        <span class="gap" id="gap-${esc(l.key)}"></span>
         <button data-act="main" title="Make this the main lap" ${l.key === mainKey ? "disabled" : ""}>Main</button>
         <button data-act="vis" title="Show or hide">${l.visible ? "Hide" : "Show"}</button>
         <button data-act="del" title="Remove this lap" aria-label="Remove this lap">×</button>
       </div>`).join("") +
       `<div class="row"><button id="clear">Remove all laps on this circuit</button></div>`;
-    $("mainTitle").textContent = main ? `Main lap: session ${main.session} lap ${main.number}` : "Main lap";
+    buildStats();
 
     const ends = shown().map(l => l.t[l.t.length - 1]);
     const end = ends.length ? Math.max(...ends) : 0;
@@ -690,11 +696,62 @@ require([
     }
   }
 
+  // ---------- Left-hand comparison panel: one column per visible lap, main lap first ----------
+  let statCols = [];
+  function buildStats() {
+    const main = mainLap();
+    const cols = shown().sort((a, b) => (b === main) - (a === main));
+    const grid = $("statGrid");
+    $("stats").classList.toggle("hidden", !cols.length);
+    grid.style.setProperty("--cols", Math.max(1, cols.length));
+    const cell = (cls, html = "–") => `<div class="c ${cls}">${html}</div>`;
+    const row = (label, f) => `<div class="k">${label}</div>` + cols.map(f).join("");
+    grid.innerHTML =
+      `<div class="k"></div>` + cols.map(l => `<div class="hd" style="--sw:${l.colour}" title="${esc(l.car)}">` +
+        `<span>S${esc(l.session)} · L${esc(l.number)}</span>${l === main ? "<small>MAIN</small>" : ""}</div>`).join("") +
+      row("Gap", l => cell(`gapc ${l === main ? "main" : ""}`, l === main ? "reference" : "–")) +
+      row("km/h", l => cell(`big ${l === main ? "main" : ""}`)) +
+      row("Gear", l => cell(`mid ${l === main ? "main" : ""}`)) +
+      row("rpm", l => cell(l === main ? "main" : "")) +
+      row("Throttle", () => `<div class="pbar thr"><div class="bar"><div></div></div><span>0%</span></div>`) +
+      row("Brake", () => `<div class="pbar brk"><div class="bar"><div></div></div><span>0%</span></div>`);
+    // Cache the cells: grid children run row by row, one label then one cell per column.
+    const kids = [...grid.children], n = cols.length + 1, at = (r, c) => kids[r * n + 1 + c];
+    statCols = cols.map((l, c) => ({
+      lap: l, gap: at(1, c), spd: at(2, c), gear: at(3, c), rpm: at(4, c),
+      thr: at(5, c).firstElementChild.firstElementChild, thrv: at(5, c).lastElementChild,
+      brk: at(6, c).firstElementChild.firstElementChild, brkv: at(6, c).lastElementChild
+    }));
+  }
+  function updateStats(main, ms, states) {
+    const haveMain = ms && main && main.visible;
+    $("dnow").textContent = haveMain ? `${Math.round(ms.dist)} m` : "";
+    const c = haveMain && REGISTRY.tracks[trackIdx].corners.find(c => ms.dist >= c.entry_m && ms.dist <= c.exit_m);
+    $("corner").textContent = c ? `${c.name}${c.dir ? ` (${c.dir === "L" ? "left" : "right"})` : ""}` : "";
+    statCols.forEach(sc => {
+      const l = sc.lap, s = states[l.key];
+      if (!s) return;
+      sc.spd.textContent = s.speed.toFixed(0);
+      sc.gear.textContent = l.gear[s.i] || "N";
+      sc.rpm.textContent = Math.round(l.rpm[s.i]).toLocaleString("en-NZ");
+      sc.thr.style.width = `${l.throttle[s.i]}%`; sc.thrv.textContent = `${Math.round(l.throttle[s.i])}%`;
+      sc.brk.style.width = `${l.brake[s.i]}%`; sc.brkv.textContent = `${Math.round(l.brake[s.i])}%`;
+      if (l === main) return;
+      // Gap: this lap's time at the main car's distance, minus the main car's time there. + is behind.
+      if (!haveMain) { sc.gap.textContent = "–"; sc.gap.className = "c gapc"; return; }
+      const g = (timeAtDist(l, ms.dist) - ms.t) / 1000;
+      sc.gap.textContent = `${g >= 0 ? "+" : "−"}${Math.abs(g).toFixed(2)} s`;
+      sc.gap.className = `c gapc ${g > 0.005 ? "behind" : g < -0.005 ? "ahead" : ""}`;
+    });
+  }
+
   function render() {
     const main = mainLap(), vis = shown(), poses = [];
     let ms = null;
+    const states = {};
     vis.forEach(l => {
       const s = stateAt(l, tMs);
+      states[l.key] = s;
       if (l === main) ms = s;
       if (!l.car3857) return;
       const pt = new Point({ x: s.x, y: s.y, spatialReference: SR });
@@ -733,28 +790,9 @@ require([
     }
     $("scrub").value = tMs;
     $("tnow").textContent = fmt(tMs);
-    // Gaps: each shadow's time at the main car's distance, minus the main car's time there.
-    onTrack().forEach(l => {
-      const el = document.getElementById(`gap-${l.key}`);
-      if (!el) return;
-      if (!ms || !main.visible || !l.visible) { el.textContent = ""; el.className = "gap"; return; }
-      if (l === main) { el.textContent = "main"; el.className = "gap"; return; }
-      const g = (timeAtDist(l, ms.dist) - ms.t) / 1000;
-      el.textContent = `${g >= 0 ? "+" : "−"}${Math.abs(g).toFixed(2)} s`;
-      el.className = `gap ${g > 0.005 ? "behind" : g < -0.005 ? "ahead" : ""}`;
-    });
+    updateStats(main, ms, states);
     if (!ms || !main.visible) return;
     if (mode === "2d" && $("follow").checked) view.center = new Point({ x: ms.x, y: ms.y, spatialReference: SR });
-    $("dnow").textContent = `${Math.round(ms.dist)} m`;
-    $("spd").textContent = ms.speed.toFixed(0);
-    $("gear").textContent = main.gear[ms.i] || "N";
-    $("rpm").textContent = Math.round(main.rpm[ms.i]);
-    $("thr").firstElementChild.style.width = `${main.throttle[ms.i]}%`;
-    $("brk").firstElementChild.style.width = `${main.brake[ms.i]}%`;
-    $("thrv").textContent = `${Math.round(main.throttle[ms.i])}%`;
-    $("brkv").textContent = `${Math.round(main.brake[ms.i])}%`;
-    const c = REGISTRY.tracks[trackIdx].corners.find(c => ms.dist >= c.entry_m && ms.dist <= c.exit_m);
-    $("corner").textContent = c ? `${c.name}${c.dir ? ` (${c.dir === "L" ? "left" : "right"})` : ""}` : "";
   }
 
   function frame(now) {
@@ -774,9 +812,7 @@ require([
 
   // ---------- UI ----------
   $("load").onclick = () => $("file").click();
-  $("loadDir").onclick = () => $("dir").click();
   $("file").onchange = e => { loadFiles(e.target.files); e.target.value = ""; };
-  $("dir").onchange = e => { loadFiles(e.target.files); e.target.value = ""; };
   let dragDepth = 0;
   window.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); });
   window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
@@ -815,7 +851,7 @@ require([
   mapView.on("click", onViewClick);
   function makeSceneView() {
     sceneView = new SceneView({
-      map, padding: { right: 350 }, qualityProfile: "high",
+      map, padding: { right: 350, left: 440 }, qualityProfile: "high",
       // The default collision keeps the camera metres above the ground, which rules out a chase cam.
       // cameraFor() keeps it at least 0.6 m above the terrain instead.
       constraints: { collision: { enabled: false } },
