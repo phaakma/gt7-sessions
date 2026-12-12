@@ -131,9 +131,10 @@ Keep these headings and table layouts identical across sessions, so files can be
   - Corners that have stopped improving and need a different approach.
 - **Estimated time available:** add up the best time at each corner across laps (excluding laps where that corner led to an incident), and compare it with the best lap. Always say this overstates the gain, because neighbouring corners and straights interact.
 
-## Map replay on real imagery (real circuits only)
-- Only real-world circuits can be placed on World Imagery. Of the circuits driven so far, only **Circuit Gilles-Villeneuve** is real. Lago Maggiore and the Lake Louise layout are GT7 originals, so don't georeference them.
-- **The app:** `replay/index.html` uses the ArcGIS Maps SDK for JavaScript with World Imagery. Its **Load laps** button (or dropping several files on the map at once) reads `gt7-datalogger-lap` files in the browser. It holds at most three laps; extra files are skipped with a message, and there is deliberately no folder load.
+## Map replay on World Imagery
+- Real circuits are fitted to their real location. Of the circuits driven so far, only **Circuit Gilles-Villeneuve** is real.
+- GT7 originals (Lago Maggiore, the Lake Louise layout) have no real location. Place them at true scale on open water with `tools/place_track.py`, and never fit them to OpenStreetMap. Site each one in or near its themed home region where there's room (Lago Maggiore on Lake Maggiore, Italy). Use Lake Taupō (the script's default) for circuits with no obvious home. The imagery and elevation under a placed circuit mean nothing, and the 3D car runs flat on the water surface, not on GT7's `pos_y` height.
+- **The app:** `replay/index.html` uses the ArcGIS Maps SDK for JavaScript with World Imagery. Its **Load laps** button (or dropping several files on the map at once) reads `gt7-datalogger-lap` files in the browser. It holds at most three laps; extra files are skipped with a message, and there is deliberately no folder load. **Reset**, next to **Load laps**, removes every lap and returns the app to its start-up state (2D map, all circuits in view).
   - It recognises the circuit by comparing the lap's GT7 coordinates with each registered circuit's outline, then zooms to it.
   - Laps on the same circuit replay together as shadow cars, synced by lap time, with a gap to the main lap at the same distance.
   - Each shadow lap in the lap list has an offset bar: **Back** and **Forward** shift the car by the step in the box (seconds, default 1), **Actual** returns it to zero. The offset is shown above the bar. It moves the car, the gap readout and the playback end; the main lap is never offset.
@@ -147,13 +148,16 @@ Keep these headings and table layouts identical across sessions, so files can be
   - The app draws the cars itself, in a `RenderNode` inside the scene's render pass and from the same snapshot that sets the camera. That keeps the car and camera in step; layer graphics lag the camera and made the car surge back and forth.
   - Car height and pitch come from a smoothed World Elevation profile, queried once per lap.
 - **Testing the 3D scene headless:** use real waiting time, not Edge's `--virtual-time-budget`. With virtual time, the imagery and elevation tiles never load.
-- **Registered so far:** Gilles-Villeneuve (GT7 x-axis mirrored, scale 1.001, 3.0 m RMS from the centreline), held in `tools/tracks.json`. Don't refit it for new sessions.
+- **Registered so far** (in `tools/tracks.json`; don't refit or move them for new sessions):
+  - Gilles-Villeneuve: GT7 x-axis mirrored, scale 1.001, 3.0 m RMS from the centreline.
+  - Autodrome Lago Maggiore (Full Course): GT7 original, placed from lap 64 (session 18) centred on 46.00, 8.69 on Lake Maggiore, between Oggebbio and Porto Valtravaglia (`"placement": "arbitrary"`, no `fit`).
+- **To add a GT7 original circuit:** run `tools/place_track.py` with a lap, the circuit name, `--layout`, `--analysis` for corner labels, and `--at LAT,LON` for its home region. Keep it on open water about 1 km or more from the shore and islands, and clear of other placed circuits. Check the spot on World Imagery first, and use `--rotate` if the water is too narrow. Then run `tools/build_replay_app.py`, and check that the corner directions in the app match the analysis. Placement keeps GT7's handedness (east = +`pos_x`, north = −`pos_z`), the same as the fitted circuits.
 - **To add a real circuit** (for example Mount Panorama):
   1. Download its `highway=raceway` way from OpenStreetMap (Overpass) to `tools/ref/<circuit>_osm.json`.
   2. Run `tools/geo_fit.py` with a lap from that circuit, the way id, the circuit name, the UTM EPSG code (Mount Panorama is UTM 55S, 32755) and `--analysis` for corner labels.
   3. Run `tools/build_replay_app.py`.
   4. Check that the fit's scale is close to 1 and the RMS is a few metres.
-- **Running the tools:** use `uv run --isolated --no-project --managed-python --with numpy --with scipy --with pyproj` for `geo_fit.py`. `build_replay_app.py` needs no extra packages.
+- **Running the tools:** use `uv run --isolated --no-project --managed-python --with numpy --with scipy --with pyproj` for `geo_fit.py`, and `--with numpy --with pyproj` for `place_track.py`. `build_replay_app.py` needs no extra packages.
 
 ## progress.md format
 ```markdown
