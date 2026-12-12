@@ -18,8 +18,8 @@ Usage:
   The UTM zone is taken from --at. Give each fictional circuit its own --at so they don't overlap.
 
 Example (Lago Maggiore):
-  ... tools/place_track.py raw/gt7-lap-64.json "Autodrome Lago Maggiore" \
-      --analysis raw/gt7-session-18/analysis.json --layout "Full Course" --at 46.00,8.69
+  ... tools/place_track.py raw/Lago-Maggiore_TT-Cup/gt7-lap-64.json "Autodrome Lago Maggiore" \
+      --analysis raw/Lago-Maggiore_TT-Cup/gt7-session-18/analysis.json --layout "Full Course" --at 46.00,8.69
 """
 import json
 import math

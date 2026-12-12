@@ -14,8 +14,8 @@ Usage:
       [--analysis analysis.json] [--layout "Full Course"]
 
 Example (Gilles-Villeneuve, UTM 18N):
-  ... tools/geo_fit.py raw/gt7-lap-22.json tools/ref/gilles-villeneuve_osm.json 136717490 \
-      "Circuit Gilles-Villeneuve" 32618 --analysis raw/gt7-session-6-analysis.json
+  ... tools/geo_fit.py raw/Gilles-Villeneuve_SF19/gt7-lap-22.json tools/ref/gilles-villeneuve_osm.json 136717490 \
+      "Circuit Gilles-Villeneuve" 32618 --analysis raw/Gilles-Villeneuve_SF19/gt7-session-6-analysis.json
 """
 import json
 import os

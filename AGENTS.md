@@ -13,13 +13,15 @@ Your job is to:
 gt7-sessions/
 ├── CLAUDE.md          ← this file
 ├── progress.md        ← one row per session; the cross-session summary
-├── raw/               ← exports from the app, never edited
-│   ├── gt7-session-6-analysis.json   ← analysis export (single file)
-│   ├── gt7-lap-22.json               ← single-lap export (samples)
-│   └── gt7-session-18/               ← session export (folder)
-│       ├── session.json
-│       ├── analysis.json
-│       └── laps/lap-001-63.json …
+├── raw/               ← exports from the app, never edited, one subfolder per circuit and car
+│   ├── Gilles-Villeneuve_SF19/
+│   │   ├── gt7-session-6-analysis.json   ← analysis export (single file)
+│   │   └── gt7-lap-22.json               ← single-lap export (samples)
+│   └── Lago-Maggiore_TT-Cup/
+│       └── gt7-session-18/               ← session export (folder)
+│           ├── session.json
+│           ├── analysis.json
+│           └── laps/lap-001-63.json …
 ├── tools/
 │   ├── line_map.py                   ← builds the line map from a session export
 │   └── line_map_template.html        ← page template used by line_map.py
@@ -83,7 +85,7 @@ The file's `conventions` block is authoritative. Read it every time. The key poi
 Treat a corner as a **spin or big moment** when the minimum speed drops below ~20 km/h at a corner that's normally much faster, or `yaw_ratio` is above ~1.2, or there are several `wheelspin` events. Always look at the corner **before** the incident too. The cause is often there (for example, late braking at T1 leading to a spin at T2).
 
 ## Workflow: new session
-1. Save the export in `raw/` unchanged. Keep a session export as its folder (`raw/gt7-session-NN/`).
+1. Save the export unchanged in `raw/<Circuit>_<Car>/` (same short names as the review file, for example `raw/Lago-Maggiore_TT-Cup/`). Keep a session export as its folder (`raw/<Circuit>_<Car>/gt7-session-NN/`).
 2. Check the `format` field. Read the whole analysis before drawing conclusions, and read the lap samples for the incidents and big losses it points to.
 3. Write `sessions/<name>.md` using the template below.
 4. Build the line map (session exports only; see **Line map** below), and link it in the review's **Data notes**.
@@ -99,7 +101,7 @@ A line map draws the driven path of every lap from `pos_x`/`pos_z`, with close-u
    - `panels`: one per key finding, in finding order. Each has `lo`/`hi` (distance range in m), `corners` (corner numbers whose road-edge ticks to draw), `title` (corner and distance range), and `caption` (one line naming the better lap first, per the Style rule). Optionally add `ann` (`[lap, distance_m, label]` markers, for example an off-track or a snap) and `pad` (m).
    - `table` (optional): `caption`, `head` and `rows`, giving the `line.*_m` figures for the panel corners. This is the accessible table view.
 2. Run:
-   `uv run --isolated --no-project --managed-python python -I tools/line_map.py raw/gt7-session-NN sessions/<name>_lines.json sessions/<name>_lines.html`
+   `uv run --isolated --no-project --managed-python python -I tools/line_map.py raw/<Circuit>_<Car>/gt7-session-NN sessions/<name>_lines.json sessions/<name>_lines.html`
 3. Look at it before linking it. Screenshot it with headless Edge (`msedge.exe --headless=new --window-size=1200,1900 --screenshot=<png> file:///<html>`) and check that labels don't collide and that each close-up shows what its caption claims. Every card has its own legend, which moves to the emptiest corner, so check it doesn't cover a line.
 4. If the map contradicts a finding (for example a lap that `edges` says was tight is visibly wide), check the numbers and correct the review. `line.*_m` and the positions outrank `edges`.
 
