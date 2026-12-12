@@ -137,7 +137,14 @@ Keep these headings and table layouts identical across sessions, so files can be
   - It recognises the circuit by comparing the lap's GT7 coordinates with each registered circuit's outline, then zooms to it.
   - Laps on the same circuit replay together as shadow cars, synced by lap time, with a gap to the main lap at the same distance.
   - Laps on unregistered circuits are rejected.
-  - It opens from disk and needs internet access for the SDK and imagery.
+  - **3D scene:** drapes the lap lines, events and corner labels over World Imagery on World Elevation, and draws each car as a model scaled to the lap's `wheelbase_m`: open-wheel for Super Formula and similar cars, closed-body otherwise.
+    - Camera presets: drone chase, chase cam 1 m behind the car, side view (left or right) and bird's eye.
+    - Dragging, scrolling or keyboard navigation moves the camera, and it keeps following from the new position.
+  - It opens from disk and needs internet access for the SDK, imagery and elevation.
+- **Car models:** `tools/make_car_models.py` writes each model twice, as `tools/ref/car_<name>.glb` and `tools/ref/car_<name>.json` (flat vertex arrays). `build_replay_app.py` embeds the `.json` arrays, and rebuilding the app is needed after either changes.
+  - The app draws the cars itself, in a `RenderNode` inside the scene's render pass and from the same snapshot that sets the camera. That keeps the car and camera in step; layer graphics lag the camera and made the car surge back and forth.
+  - Car height and pitch come from a smoothed World Elevation profile, queried once per lap.
+- **Testing the 3D scene headless:** use real waiting time, not Edge's `--virtual-time-budget`. With virtual time, the imagery and elevation tiles never load.
 - **Registered so far:** Gilles-Villeneuve (GT7 x-axis mirrored, scale 1.001, 3.0 m RMS from the centreline), held in `tools/tracks.json`. Don't refit it for new sessions.
 - **To add a real circuit** (for example Mount Panorama):
   1. Download its `highway=raceway` way from OpenStreetMap (Overpass) to `tools/ref/<circuit>_osm.json`.

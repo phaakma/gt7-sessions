@@ -60,6 +60,12 @@
           background: rgba(201,162,39,.18); border: 3px dashed #c9a227; font-size: 20px; font-weight: 600; pointer-events: none; }
   body.dragging #drop { display: flex; }
   .hidden { display: none !important; }
+  .seg { display: flex; }
+  .seg button { border-radius: 0; }
+  .seg button:first-child { border-radius: 4px 0 0 4px; }
+  .seg button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
+  .seg button.on { background: #c9a227; color: #111; border-color: #c9a227; font-weight: 600; }
+  .hint { color: #999; font-size: 11px; margin: 2px 0 6px; }
 </style>
 </head>
 <body>
@@ -84,6 +90,25 @@
   <div id="player" class="hidden">
     <div class="row" id="trackRow">
       <select id="track" style="flex:1" aria-label="Circuit"></select>
+    </div>
+    <div class="row">
+      <div class="seg" role="group" aria-label="View">
+        <button id="m2d" class="on" aria-pressed="true">2D map</button><button id="m3d" aria-pressed="false">3D scene</button>
+      </div>
+    </div>
+    <div id="camBox" class="hidden">
+      <div class="row">
+        <select id="cam" style="flex:1" aria-label="Camera">
+          <option value="drone" selected>Drone chasing from behind</option>
+          <option value="bumper">Chase cam, 1 m behind the car</option>
+          <option value="left">Side view, left</option>
+          <option value="right">Side view, right</option>
+          <option value="above">Bird's eye, north up</option>
+          <option value="free">Free camera (no follow)</option>
+        </select>
+        <button id="camReset" title="Put the camera back to the preset position">Reset</button>
+      </div>
+      <div class="hint">Drag, scroll or use the arrow keys on the scene to move the camera. It keeps following the main car from the new position.</div>
     </div>
     <div class="row">
       <button class="primary" id="play" title="Space">Play</button>
@@ -111,7 +136,8 @@
     <div id="corner"></div>
 
     <div class="row checks" style="flex-wrap:wrap">
-      <label><input type="checkbox" id="follow"> Follow main car</label>
+      <label id="followLbl"><input type="checkbox" id="follow"> Follow main car</label>
+      <label><input type="checkbox" id="lines" checked> Lap lines</label>
       <label><input type="checkbox" id="events" checked> Events</label>
       <label><input type="checkbox" id="labels" checked> Corners</label>
     </div>
@@ -121,17 +147,21 @@
       <div class="ends"><span id="vmin"></span><span>main lap speed (km/h)</span><span id="vmax"></span></div>
     </div>
   </div>
-  <div class="foot" id="foot">Space play/pause, ←/→ ±1 s, click a corner label to jump to it.</div>
+  <div class="foot" id="foot">Space play/pause, ←/→ ±1 s (when the map isn't focused), click a corner label to jump to it.</div>
 </div>
 
 <script>
 const REGISTRY = /*__TRACKS__*/null;
+const CAR_MODELS = /*__MODELS__*/null; // {formula|gt: {wheelbase, size: [w, h, len], pos, nrm, col, idx}}, x right, y forward, z up
 
 require([
-  "esri/Map", "esri/views/MapView", "esri/Basemap", "esri/layers/TileLayer",
+  "esri/Map", "esri/views/MapView", "esri/views/SceneView", "esri/Basemap", "esri/layers/TileLayer",
+  "esri/layers/ElevationLayer", "esri/Ground", "esri/Camera", "esri/core/reactiveUtils",
   "esri/layers/GraphicsLayer", "esri/Graphic", "esri/geometry/Point",
-  "esri/geometry/Polyline", "esri/geometry/Extent", "esri/widgets/ScaleBar"
-], (Map, MapView, Basemap, TileLayer, GraphicsLayer, Graphic, Point, Polyline, Extent, ScaleBar) => {
+  "esri/geometry/Polyline", "esri/geometry/Extent", "esri/widgets/ScaleBar",
+  "esri/views/3d/webgl/RenderNode", "esri/views/3d/webgl", "esri/geometry/SpatialReference"
+], (Map, MapView, SceneView, Basemap, TileLayer, ElevationLayer, Ground, Camera, reactiveUtils,
+    GraphicsLayer, Graphic, Point, Polyline, Extent, ScaleBar, RenderNode, webgl, SpatialReference) => {
 
   // ---------- helpers ----------
   const $ = id => document.getElementById(id);
@@ -151,21 +181,28 @@ require([
 
   // ---------- map ----------
   const imagery = new TileLayer({ url: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer" });
-  const map = new Map({ basemap: new Basemap({ baseLayers: [imagery], title: "World Imagery" }) });
-  const registryLayer = new GraphicsLayer({ title: "Registered circuits", maxScale: 300000 }); // only when zoomed out
-  const shadowLayer = new GraphicsLayer({ title: "Shadow laps" });
-  const lapLayer = new GraphicsLayer({ title: "Main lap" });
-  const eventLayer = new GraphicsLayer({ title: "Events" });
-  const cornerLayer = new GraphicsLayer({ title: "Corners" });
-  const carLayer = new GraphicsLayer({ title: "Cars" });
+  // The 2D map ignores the ground; the 3D scene drapes everything over World Elevation.
+  const elevation = new ElevationLayer({ url: "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer" });
+  const map = new Map({ basemap: new Basemap({ baseLayers: [imagery], title: "World Imagery" }),
+                        ground: new Ground({ layers: [elevation], navigationConstraint: { type: "none" } }) }); // the camera rig keeps itself above the terrain
+  const DRAPE = { mode: "on-the-ground" };
+  const registryLayer = new GraphicsLayer({ title: "Registered circuits", maxScale: 300000, elevationInfo: DRAPE }); // only when zoomed out
+  const shadowLayer = new GraphicsLayer({ title: "Shadow laps", elevationInfo: DRAPE });
+  const lapLayer = new GraphicsLayer({ title: "Main lap", elevationInfo: DRAPE });
+  const eventLayer = new GraphicsLayer({ title: "Events", elevationInfo: DRAPE });
+  const cornerLayer = new GraphicsLayer({ title: "Corners", elevationInfo: DRAPE });
+  const carLayer = new GraphicsLayer({ title: "Cars (2D)" });
   map.addMany([registryLayer, shadowLayer, lapLayer, eventLayer, cornerLayer, carLayer]);
 
   const extentOf = tr => new Extent({ xmin: tr.extent_3857[0], ymin: tr.extent_3857[1],
                                       xmax: tr.extent_3857[2], ymax: tr.extent_3857[3], spatialReference: SR });
   const allExtent = REGISTRY.tracks.map(extentOf).reduce((a, b) => a.union(b));
-  const view = new MapView({ container: "view", map, extent: allExtent.clone().expand(1.3),
-                             constraints: { maxZoom: 21 }, padding: { right: 350 } });
-  view.ui.add(new ScaleBar({ view, unit: "metric" }), "bottom-left");
+  const mapView = new MapView({ container: "view", map, extent: allExtent.clone().expand(1.3),
+                                constraints: { maxZoom: 21 }, padding: { right: 350 } });
+  mapView.ui.add(new ScaleBar({ view: mapView, unit: "metric" }), "bottom-left");
+  let view = mapView, sceneView = null, mode = "2d";
+
+  const isOpenWheel = L => /formula|dallara|\bf[1-4]\b|sf\d\d/i.test(`${L.car_manufacturer || ""} ${L.car_name || ""}`);
 
   REGISTRY.tracks.forEach(tr => {
     const c = extentOf(tr).center;
@@ -241,6 +278,8 @@ require([
       key, track: m.ti, number: L.number, session: L.session_id, time_ms: L.time_ms,
       car: [L.car_manufacturer, L.car_year].filter(Boolean).join(" "),
       offTrack: L.off_track_count, counts: L.counts_for_best,
+      model: isOpenWheel(L) ? "formula" : "gt",
+      wheelbase: L.wheelbase_m || CAR_MODELS[isOpenWheel(L) ? "formula" : "gt"].wheelbase,
       colour: CAR_COLOURS[colourNext++ % CAR_COLOURS.length], visible: true, match: m,
       t: pick(S.t, v => v * 1000), dist: pick(S.dist), x: pick(X), y: pick(Y), hdg,
       speed: pick(S.speed), throttle: pick(S.throttle), brake: pick(S.brake),
@@ -251,6 +290,7 @@ require([
       })
     };
     laps.push(lap);
+    if (mode === "3d") loadProfile(lap);
     if (m.ti !== trackIdx) setTrack(m.ti, lap.key);
     else { if (!mainLap()) mainKey = lap.key; redraw(); }
     return { ok: true, text: `Session ${lap.session} lap ${lap.number} (${fmt(lap.time_ms)}): ${trackLabel(tr)}.` };
@@ -297,7 +337,8 @@ require([
       ]);
     });
     tMs = 0; setPlaying(false);
-    view.goTo(extentOf(tr).clone().expand(1.15));
+    if (mode === "3d" && $("cam").value !== "free") resetCamera(); // the camera rig flies to the car
+    else view.goTo(extentOf(tr).clone().expand(1.15));
     $("follow").checked = false;
     redraw();
   }
@@ -349,7 +390,9 @@ require([
 
     // Cars: shadows first, main on top.
     const order = shown().sort((a, b) => (a === main) - (b === main));
-    order.forEach(l => { l.car3857 = new Graphic({ attributes: { key: l.key } }); carLayer.add(l.car3857); });
+    order.forEach(l => {
+      l.car3857 = new Graphic({ attributes: { key: l.key } }); carLayer.add(l.car3857);
+    });
 
     // Lap list.
     $("laps").innerHTML = onTrack().map(l => `
@@ -408,7 +451,8 @@ require([
     const i = idxAt(l.t, tt), j = Math.min(i + 1, l.t.length - 1);
     const f = j === i ? 0 : (tt - l.t[i]) / (l.t[j] - l.t[i]);
     return { i, t: tt, x: lerp(l.x[i], l.x[j], f), y: lerp(l.y[i], l.y[j], f), hdg: angLerp(l.hdg[i], l.hdg[j], f),
-             speed: lerp(l.speed[i], l.speed[j], f), dist: lerp(l.dist[i], l.dist[j], f) };
+             speed: lerp(l.speed[i], l.speed[j], f), dist: lerp(l.dist[i], l.dist[j], f),
+             z: l.zs ? lerp(l.zs[i], l.zs[j], f) : null, pitch: l.pitch ? lerp(l.pitch[i], l.pitch[j], f) : 0 };
   }
   function timeAtDist(l, d) {
     const i = idxAt(l.dist, d), j = Math.min(i + 1, l.dist.length - 1);
@@ -417,17 +461,276 @@ require([
   }
   const ARROW = "M 0 -12 L 8 10 L 0 5 L -8 10 Z";
 
+  // ---------- 3D camera rig ----------
+  // A camera is an offset in the main car's frame: metres back and to the right, metres above
+  // the car's ground height, heading relative to the car (or absolute), and tilt.
+  const R_EARTH = 6378137;
+  const mercScale = y => 1 / Math.cos(2 * Math.atan(Math.exp(y / R_EARTH)) - Math.PI / 2); // 3857 m per ground m
+  const carDims = l => { const m = CAR_MODELS[l.model], k = l.wheelbase / m.wheelbase; return { w: m.size[0] * k, h: m.size[1] * k, len: m.size[2] * k }; };
+  function presetOffset(name, l) {
+    const d = carDims(l);
+    switch (name) {
+      case "drone": return { back: 26, side: 0, up: 10, yaw: 0, tilt: 73 };
+      case "bumper": return { back: d.len / 2 + 1, side: 0, up: d.h + 0.55, yaw: 0, tilt: 84 };
+      case "left": return { back: 0, side: -(d.w / 2 + 7), up: 1.4, yaw: 90, tilt: 86 };
+      case "right": return { back: 0, side: d.w / 2 + 7, up: 1.4, yaw: -90, tilt: 86 };
+      case "above": return { back: 0, side: 0, up: 160, yaw: 0, tilt: 0.1, absolute: true };
+      default: return null;
+    }
+  }
+  let camOffset = null, camBusy = false, camCapture = false, camGrab = null, lastGround = null;
+  let camFloor = null, camFloorT = 0;
+  function groundAt(x, y) {
+    const es = sceneView && sceneView.groundView && sceneView.groundView.elevationSampler;
+    if (!es) return null;
+    const p = es.queryElevation(new Point({ x, y, spatialReference: SR }));
+    // Before terrain tiles load the sampler returns its no-data value (about 3.4e38).
+    return p && Number.isFinite(p.z) && Math.abs(p.z) < 10000 && p.z !== es.noDataValue ? p.z : null;
+  }
+  function frameOf(s) {
+    const h = s.hdg * Math.PI / 180;
+    return { k: mercScale(s.y), fx: Math.sin(h), fy: Math.cos(h), rx: Math.cos(h), ry: -Math.sin(h) };
+  }
+  function cameraFor(s, z0, o, live = true) {
+    const f = frameOf(s);
+    const gx = -o.back * f.fx + o.side * f.rx, gy = -o.back * f.fy + o.side * f.ry;
+    const x = s.x + gx * f.k, y = s.y + gy * f.k;
+    let z = z0 + o.up;
+    // Keep the camera above the terrain, but ease the floor over ~0.3 s: the rendered terrain
+    // changes as tiles load and has mounds over buildings, and following it exactly makes the view bob.
+    const gz = groundAt(x, y);
+    if (live) {
+      const now = performance.now(), dt = Math.min(0.25, (now - camFloorT) / 1000);
+      camFloorT = now;
+      if (gz !== null) camFloor = camFloor === null || Math.abs(gz - camFloor) > 25 ? gz : camFloor + (gz - camFloor) * Math.min(1, dt / 0.3);
+    }
+    const floor = live ? camFloor : gz;
+    if (floor !== null) z = Math.max(z, floor + 0.6);
+    // If the terrain lifted the camera, tilt down by the extra angle so the car stays framed.
+    let tilt = o.tilt;
+    const h = Math.hypot(o.back, o.side), aim = 0.5; // aim at about wheel-top height
+    if (h > 1 && z > z0 + o.up + 0.01)
+      tilt -= (Math.atan2(z - z0 - aim, h) - Math.atan2(o.up - aim, h)) * 180 / Math.PI;
+    return new Camera({ position: new Point({ x, y, z, spatialReference: SR }),
+                        heading: o.absolute ? o.yaw : (s.hdg + o.yaw + 360) % 360, tilt: Math.max(0.1, tilt) });
+  }
+  function offsetFrom(cam, s, z0, absolute) {
+    const f = frameOf(s);
+    const dx = (cam.position.x - s.x) / f.k, dy = (cam.position.y - s.y) / f.k;
+    return { back: -(dx * f.fx + dy * f.fy), side: dx * f.rx + dy * f.ry, up: cam.position.z - z0,
+             yaw: absolute ? cam.heading : ((cam.heading - s.hdg + 540) % 360) - 180, tilt: cam.tilt, absolute };
+  }
+  function resetCamera() {
+    const main = mainLap();
+    camOffset = main ? presetOffset($("cam").value, main) : null;
+    camCapture = false; dirty = true;
+  }
+
+  const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+
+  // ---------- terrain profile ----------
+  // One elevation query per lap, smoothed along the lap, gives every car a steady height and pitch.
+  function smoothByDist(dist, v, half) {
+    const out = new Float64Array(v.length);
+    let lo = 0, hi = 0, sum = 0;
+    for (let i = 0; i < v.length; i++) {
+      while (hi < v.length && dist[hi] <= dist[i] + half) sum += v[hi++];
+      while (dist[lo] < dist[i] - half) sum -= v[lo++];
+      out[i] = sum / (hi - lo);
+    }
+    return out;
+  }
+  async function loadProfile(l) {
+    if (l.zs || l.profileBusy) return;
+    l.profileBusy = true;
+    try {
+      const line = new Polyline({ paths: [l.x.map((x, i) => [x, l.y[i]])], spatialReference: SR });
+      const r = await map.ground.queryElevation(line, { demResolution: "finest-contiguous" });
+      const raw = r.geometry.paths[0].map(p => p[2]);
+      let last = raw.find(z => Math.abs(z) < 10000) || 0;
+      for (let i = 0; i < raw.length; i++) { if (Math.abs(raw[i]) < 10000) last = raw[i]; else raw[i] = last; }
+      const zs = smoothByDist(l.dist, raw, 5);
+      const pitch = new Float64Array(zs.length);
+      for (let i = 0; i < zs.length; i++) { // degrees, nose up positive, over 20 m
+        let a = i, b = i;
+        while (a > 0 && l.dist[i] - l.dist[a] < 10) a--;
+        while (b < zs.length - 1 && l.dist[b] - l.dist[i] < 10) b++;
+        const run = l.dist[b] - l.dist[a];
+        pitch[i] = run > 1 ? Math.atan2(zs[b] - zs[a], run) * 180 / Math.PI : 0;
+      }
+      l.zs = zs; l.pitch = smoothByDist(l.dist, pitch, 10);
+      dirty = true;
+    } catch (err) {
+      showStatus({ ok: false, text: `Terrain heights for session ${l.session} lap ${l.number} could not be loaded (${err.message}).` });
+    } finally { l.profileBusy = false; }
+  }
+
+  // ---------- 3D cars ----------
+  // The cars are drawn by our own render node inside the scene's render pass, from a snapshot made
+  // in the same step that sets the camera, so car and camera can never be a frame apart (layer
+  // graphics update asynchronously, which made the car surge back and forth against the camera).
+  let carPoses = [], carNode = null;
+  const WM = SpatialReference.WebMercator;
+  const mul4 = (a, b) => { // column-major 4x4, plain JS numbers (double precision)
+    const o = new Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
+      o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    return o;
+  };
+  function poseRotation(hdg, pitch) { // car frame (x right, y forward, z up) to east-north-up
+    const h = -hdg * Math.PI / 180, p = pitch * Math.PI / 180;
+    const ch = Math.cos(h), sh = Math.sin(h), cp = Math.cos(p), sp = Math.sin(p);
+    // Rz(h) * Rx(p), as a column-major 3x3
+    return [ch, sh, 0,  -sh * cp, ch * cp, sp,  sh * sp, -ch * sp, cp];
+  }
+  const VS = `#version 300 es
+    in vec3 aPos; in vec3 aNrm; in vec3 aCol;
+    uniform mat4 uMV; uniform mat4 uP; uniform mat3 uRot;
+    out vec3 vN; out vec3 vC;
+    void main() { vN = uRot * aNrm; vC = aCol; gl_Position = uP * (uMV * vec4(aPos, 1.0)); }`;
+  const FS = `#version 300 es
+    precision highp float;
+    in vec3 vN; in vec3 vC; uniform vec4 uTint; out vec4 frag;
+    void main() {
+      float d = max(dot(normalize(vN), normalize(vec3(-0.35, -0.45, 0.82))), 0.0);
+      vec3 c = vC * (0.45 + 0.65 * d);
+      if (uTint.a < 1.0) c = mix(c, uTint.rgb * (0.45 + 0.65 * d), 0.7);
+      frag = vec4(c * uTint.a, uTint.a); // premultiplied alpha
+    }`;
+  function initCarGL(node, gl) {
+    const sh = (type, src) => {
+      const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o);
+      if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o));
+      return o;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    const loc = n => gl.getAttribLocation(prog, n);
+    const vaos = {};
+    for (const [name, m] of Object.entries(CAR_MODELS)) {
+      const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      const buf = (data, l, size, type, norm) => {
+        const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, type, norm, 0, 0);
+      };
+      buf(new Float32Array(m.pos), loc("aPos"), 3, gl.FLOAT, false);
+      buf(new Float32Array(m.nrm), loc("aNrm"), 3, gl.FLOAT, false);
+      buf(new Uint8Array(m.col), loc("aCol"), 3, gl.UNSIGNED_BYTE, true);
+      const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(m.idx), gl.STATIC_DRAW);
+      vaos[name] = { vao, count: m.idx.length };
+    }
+    gl.bindVertexArray(null);
+    node.car = { prog, vaos, uMV: gl.getUniformLocation(prog, "uMV"), uP: gl.getUniformLocation(prog, "uP"),
+                 uRot: gl.getUniformLocation(prog, "uRot"), uTint: gl.getUniformLocation(prog, "uTint") };
+  }
+  function drawCars(node, gl) {
+    const C = node.car, cam = node.camera, V = cam.viewMatrix;
+    gl.useProgram(C.prog);
+    gl.uniformMatrix4fv(C.uP, false, new Float32Array(cam.projectionMatrix));
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
+    const opaque = carPoses.filter(p => p.main), ghosts = carPoses.filter(p => !p.main);
+    for (const [list, ghost] of [[opaque, false], [ghosts, true]]) {
+      if (ghost) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }
+      else { gl.disable(gl.BLEND); gl.depthMask(true); }
+      for (const p of list) {
+        const T = webgl.renderCoordinateTransformAt(sceneView, [p.x, p.y, p.z], WM, null);
+        const R = poseRotation(p.hdg, p.pitch), k = p.k;
+        const M = mul4(T, [R[0] * k, R[1] * k, R[2] * k, 0, R[3] * k, R[4] * k, R[5] * k, 0, R[6] * k, R[7] * k, R[8] * k, 0, 0, 0, 0, 1]);
+        const MV = mul4(V, M); // the large Earth-centred translation cancels here, in double precision
+        gl.uniformMatrix4fv(C.uMV, false, new Float32Array(MV));
+        gl.uniformMatrix3fv(C.uRot, false, new Float32Array(R));
+        gl.uniform4f(C.uTint, p.rgb[0], p.rgb[1], p.rgb[2], ghost ? 0.55 : 1);
+        const v = C.vaos[p.model]; gl.bindVertexArray(v.vao);
+        gl.drawElements(gl.TRIANGLES, v.count, gl.UNSIGNED_INT, 0);
+        if (p.main && window.GT7_TEST_AFTER) recordSmoothness(node, MV, p);
+      }
+    }
+    gl.bindVertexArray(null); gl.depthMask(true); gl.disable(gl.BLEND);
+  }
+  // Test-only measurement: where the main car lands on screen each frame, and how far the rendered
+  // camera eye is from the one the rig asked for.
+  function recordSmoothness(node, MV, p) {
+    const P = node.camera.projectionMatrix, vp = node.camera.viewport;
+    const c = mul4(P, MV), w = c[15];
+    const sx = (c[12] / w * 0.5 + 0.5) * vp[2], sy = (c[13] / w * 0.5 + 0.5) * vp[3];
+    let eyeErr = null;
+    if (lastCamSet) {
+      const e = new Array(3);
+      webgl.toRenderCoordinates(sceneView, [lastCamSet.x, lastCamSet.y, lastCamSet.z], 0, WM, e, 0, 1);
+      const eye = node.camera.eye;
+      eyeErr = Math.hypot(e[0] - eye[0], e[1] - eye[1], e[2] - eye[2]);
+    }
+    (window.__smooth = window.__smooth || []).push([performance.now(), sx, sy, eyeErr, p.z]);
+  }
+  let lastCamSet = null;
+  function makeCarNode() {
+    try {
+      const CarNode = RenderNode.createSubclass({
+        consumes: { required: ["composite-color"] },
+        produces: "composite-color",
+        render() {
+          const gl = this.gl, output = this.bindRenderTarget();
+          try {
+            if (!this.car) initCarGL(this, gl);
+            if (carPoses.length) drawCars(this, gl);
+          } catch (err) {
+            if (!this.failed) showStatus({ ok: false, text: `3D cars could not be drawn (${err.message}).` });
+            this.failed = true;
+          }
+          this.resetWebGLState();
+          return output;
+        }
+      });
+      carNode = new CarNode({ view: sceneView });
+    } catch (err) {
+      showStatus({ ok: false, text: `3D cars are not available in this browser (${err.message}).` });
+    }
+  }
+
   function render() {
-    const main = mainLap(), vis = shown();
+    const main = mainLap(), vis = shown(), poses = [];
     let ms = null;
     vis.forEach(l => {
       const s = stateAt(l, tMs);
       if (l === main) ms = s;
       if (!l.car3857) return;
-      l.car3857.geometry = new Point({ x: s.x, y: s.y, spatialReference: SR });
-      l.car3857.symbol = { type: "simple-marker", style: "path", path: ARROW, size: l === main ? 24 : 19, angle: s.hdg,
-                           color: l.colour, outline: { color: "black", width: 1.5 } };
+      const pt = new Point({ x: s.x, y: s.y, spatialReference: SR });
+      if (mode === "2d") {
+        l.car3857.geometry = pt;
+        l.car3857.symbol = { type: "simple-marker", style: "path", path: ARROW, size: l === main ? 24 : 19, angle: s.hdg,
+                             color: l.colour, outline: { color: "black", width: 1.5 } };
+        return;
+      }
+      // Height and pitch come from the lap's smoothed terrain profile; until it has loaded, the
+      // rendered terrain stands in.
+      let z = s.z !== null ? s.z : groundAt(s.x, s.y);
+      if (z === null) z = lastGround;
+      if (l === main) { s.z = z; if (z !== null) lastGround = z; }
+      if (z === null) return;
+      const pitch = window.GT7_DEBUG_PITCH !== undefined ? window.GT7_DEBUG_PITCH : s.pitch;
+      poses.push({ model: l.model, k: l.wheelbase / CAR_MODELS[l.model].wheelbase, x: s.x, y: s.y, z,
+                   hdg: s.hdg, pitch, main: l === main, rgb: hexRgb(l.colour) });
     });
+    if (mode === "3d") { carPoses = poses; if (carNode) carNode.requestRender(); }
+    if (mode === "3d" && ms && main.visible) {
+      if (!camOffset && $("cam").value !== "free") resetCamera();
+      const z0 = ms.z;
+      if (camCapture && camOffset && z0 !== null) { // the user moved the camera: follow from there
+        const g = camGrab && camGrab.z0 !== null ? camGrab : { s: ms, z0 };
+        camOffset = offsetFrom(sceneView.camera, g.s, g.z0, camOffset.absolute);
+        camCapture = false;
+      }
+      if (!camBusy) camGrab = null;
+      if (camOffset && !camBusy && $("cam").value !== "free") {
+        const cam = cameraFor(ms, z0 === null ? 0 : z0, camOffset);
+        sceneView.camera = cam;
+        lastCamSet = { x: cam.position.x, y: cam.position.y, z: cam.position.z };
+        if (z0 === null) dirty = true; // keep trying until the terrain under the car has loaded
+      }
+    }
     $("scrub").value = tMs;
     $("tnow").textContent = fmt(tMs);
     // Gaps: each shadow's time at the main car's distance, minus the main car's time there.
@@ -441,7 +744,7 @@ require([
       el.className = `gap ${g > 0.005 ? "behind" : g < -0.005 ? "ahead" : ""}`;
     });
     if (!ms || !main.visible) return;
-    if ($("follow").checked) view.center = new Point({ x: ms.x, y: ms.y, spatialReference: SR });
+    if (mode === "2d" && $("follow").checked) view.center = new Point({ x: ms.x, y: ms.y, spatialReference: SR });
     $("dnow").textContent = `${Math.round(ms.dist)} m`;
     $("spd").textContent = ms.speed.toFixed(0);
     $("gear").textContent = main.gear[ms.i] || "N";
@@ -462,6 +765,8 @@ require([
       if (tMs >= end) { tMs = end; setPlaying(false); }
       dirty = true;
     }
+    // In 3D, keep refreshing while paused until terrain heights have loaded for every lap.
+    if (mode === "3d" && !playing && onTrack().some(l => !l.zs) && now - (frame.last3d || 0) > 250) { frame.last3d = now; dirty = true; }
     if (dirty && trackIdx >= 0) { render(); dirty = false; }
     requestAnimationFrame(frame);
   }
@@ -492,27 +797,110 @@ require([
     view.goTo({ target: new Point({ x: s.x, y: s.y, spatialReference: SR }), zoom: Math.max(view.zoom, 18) }, { animate: false });
   }
   $("follow").onchange = startFollow;
-  $("fit").onclick = () => { $("follow").checked = false; if (trackIdx >= 0) view.goTo(extentOf(REGISTRY.tracks[trackIdx]).clone().expand(1.15)); };
+  $("fit").onclick = () => {
+    $("follow").checked = false;
+    if (mode === "3d") { $("cam").value = "free"; resetCamera(); }
+    if (trackIdx >= 0) view.goTo(extentOf(REGISTRY.tracks[trackIdx]).clone().expand(1.15));
+  };
+  $("lines").onchange = e => { lapLayer.visible = shadowLayer.visible = e.target.checked; };
+
+  // ---------- 2D / 3D ----------
+  function onViewClick(ev) {
+    view.hitTest(ev, { include: [cornerLayer] }).then(r => {
+      const g = r.results[0] && r.results[0].graphic, main = mainLap();
+      if (!g || !main) return;
+      tMs = timeAtDist(main, g.attributes.entry_m); setPlaying(false); dirty = true;
+    });
+  }
+  mapView.on("click", onViewClick);
+  function makeSceneView() {
+    sceneView = new SceneView({
+      map, padding: { right: 350 }, qualityProfile: "high",
+      // The default collision keeps the camera metres above the ground, which rules out a chase cam.
+      // cameraFor() keeps it at least 0.6 m above the terrain instead.
+      constraints: { collision: { enabled: false } },
+      environment: { atmosphereEnabled: true, starsEnabled: false, lighting: { type: "virtual" } }
+    });
+    sceneView.on("click", onViewClick);
+    makeCarNode();
+    // While the user drags, scrolls or uses the keyboard, stop steering the camera; afterwards, keep
+    // following from wherever they left it. Keyboard navigation doesn't always flag the view as
+    // interacting, so a key press on the scene counts as busy until 0.6 s after the last key-up.
+    let keyTimer = null, keysDown = 0;
+    sceneView.on("key-down", e => {
+      if (e.key === " ") return;
+      if (!e.repeat) keysDown++;
+      clearTimeout(keyTimer); keyBusy = true; setBusy();
+    });
+    sceneView.on("key-up", e => {
+      if (e.key === " ") return;
+      keysDown = Math.max(0, keysDown - 1);
+      clearTimeout(keyTimer);
+      keyTimer = setTimeout(() => { if (!keysDown) { keyBusy = false; setBusy(); } }, 600);
+    });
+    reactiveUtils.watch(() => sceneView.interacting || sceneView.navigating, setBusy);
+  }
+  let keyBusy = false;
+  function setBusy() {
+    const busy = keyBusy || sceneView.interacting || sceneView.navigating;
+    if (window.GT7_TEST_AFTER) (window.__busyLog = window.__busyLog || []).push([Math.round(tMs), busy]);
+    if (busy === camBusy) return;
+    camBusy = busy;
+    // The new offset is measured against where the car was when the user took hold of the camera,
+    // so a drag during playback doesn't leave the camera tens of metres behind.
+    const main = mainLap();
+    if (busy && main && !camGrab) camGrab = { s: stateAt(main, tMs), z0: lastGround };
+    if (!busy) { camCapture = true; dirty = true; }
+  }
+  function setMode(m) {
+    if (m === mode) return;
+    const vp = view.viewpoint && view.viewpoint.clone();
+    if (m === "3d") {
+      if (!sceneView) makeSceneView();
+      mapView.container = null; sceneView.container = "view"; view = sceneView;
+    } else {
+      sceneView.container = null; mapView.container = "view"; view = mapView;
+    }
+    mode = m;
+    const main = mainLap();
+    if (m === "2d" && main) { // a 3D chase camera's viewpoint makes no sense in 2D: centre on the car instead
+      const s = stateAt(main, tMs);
+      view.goTo({ target: new Point({ x: s.x, y: s.y, spatialReference: SR }), zoom: 17 }, { animate: false });
+    } else if (vp) view.viewpoint = vp;
+    carLayer.visible = m === "2d";
+    if (m === "3d") onTrack().forEach(loadProfile); else carPoses = [];
+    $("m2d").classList.toggle("on", m === "2d"); $("m3d").classList.toggle("on", m === "3d");
+    $("m2d").setAttribute("aria-pressed", m === "2d"); $("m3d").setAttribute("aria-pressed", m === "3d");
+    $("camBox").classList.toggle("hidden", m !== "3d");
+    $("followLbl").classList.toggle("hidden", m === "3d");
+    if (m === "3d") resetCamera();
+    dirty = true;
+  }
+  $("m2d").onclick = () => setMode("2d");
+  $("m3d").onclick = () => setMode("3d");
+  $("cam").onchange = resetCamera;
+  $("camReset").onclick = resetCamera;
   document.addEventListener("keydown", e => {
     if (trackIdx < 0 || e.target.tagName === "SELECT" || e.target.tagName === "BUTTON") return;
     if (e.code === "Space") { e.preventDefault(); $("play").click(); }
+    if (e.target.closest && e.target.closest("#view")) return; // arrow keys move the map or camera there
     if (e.code === "ArrowRight") { tMs = Math.min(+$("scrub").max, tMs + 1000); dirty = true; }
     if (e.code === "ArrowLeft") { tMs = Math.max(0, tMs - 1000); dirty = true; }
   });
-  view.on("click", ev => view.hitTest(ev, { include: [cornerLayer] }).then(r => {
-    const g = r.results[0] && r.results[0].graphic, main = mainLap();
-    if (!g || !main) return;
-    tMs = timeAtDist(main, g.attributes.entry_m); setPlaying(false); dirty = true;
-  }));
 
   $("ramp").style.background = `linear-gradient(to right, ${STOPS.map(c => `rgb(${c})`).join(",")})`;
   $("foot").textContent += " " + [...new Set(REGISTRY.tracks.map(t => t.source))].join(" ") +
     `; laps placed by fitting GT7 coordinates to it (${REGISTRY.tracks.map(t => `${t.name}: ${t.fit.rms_m} m RMS from the centreline`).join("; ")}).`;
 
   // Test hook: a page that defines window.GT7_TEST_DOCS = [{name, doc}, ...] gets them loaded at start.
-  view.when(() => {
+  mapView.when(() => {
     (window.GT7_TEST_DOCS || []).forEach(d => showStatus(addLapDoc(d.doc, d.name)));
-    if (window.GT7_TEST_AFTER) window.GT7_TEST_AFTER({ loadFiles, setTime: v => { tMs = v; dirty = true; }, follow: () => { $("follow").checked = true; startFollow(); } });
+    if (window.GT7_TEST_AFTER) window.GT7_TEST_AFTER({ loadFiles, setMode, lapZ: () => mainLap() && mainLap().zs,
+      debug: () => JSON.stringify({ cam: sceneView && sceneView.camera && sceneView.camera.toJSON(), ready: sceneView && sceneView.ready,
+                                    sr: sceneView && sceneView.spatialReference && sceneView.spatialReference.wkid, offset: camOffset,
+                                    ground: mainLap() ? groundAt(stateAt(mainLap(), tMs).x, stateAt(mainLap(), tMs).y) : null,
+                                    busy: camBusy, interacting: sceneView && sceneView.interacting, navigating: sceneView && sceneView.navigating,
+                                    want: camOffset && mainLap() ? cameraFor(stateAt(mainLap(), tMs), lastGround || 0, camOffset, false).toJSON() : null }), setCam: v => { $("cam").value = v; resetCamera(); }, setTime: v => { tMs = v; dirty = true; }, follow: () => { $("follow").checked = true; startFollow(); } });
   });
   requestAnimationFrame(frame);
 });
