@@ -136,7 +136,8 @@
 <div id="empty">
   <b>Load laps to start.</b> Choose up to three gt7-datalogger lap files (<code>lap-NNN-id.json</code> or a single-lap export),
   or select them together and drop them on the map. Laps on the same circuit replay together: one <span class="lp mainc">main lap</span> (always yellow) and up to two shadow cars.
-  A lap file with an analysis block (made by <code>tools/annotate_lap.py</code>) also shows the analysis on the track, with bookmarks along the bottom.
+  A lap file with an analysis block (made by <code>tools/annotate_lap.py</code>), or a lap comparison file holding two laps and their analysis
+  (made by the <code>gt7-lap-compare</code> skill), also shows the analysis on the track, with bookmarks along the bottom.
   <div id="known" style="margin-top:6px;color:#aaa"></div>
 </div>
 <div id="drop">Drop lap files to load them</div>
@@ -420,22 +421,43 @@ require([
     return { ok: true, text: `Session ${lap.session} lap ${lap.number}${rest}`, html: pill(lap, `Session ${lap.session} lap ${lap.number}`) + esc(rest) };
   }
 
+  // Adds a parsed document of any supported format. Returns a list of status lines.
+  // A gt7-lap-comparison file holds two complete lap documents plus one annotations block for the
+  // lap named by annotated_lap_id; it is split here into two lap documents, annotated lap first,
+  // so that lap becomes the main lap and the other one its shadow.
+  function addDoc(doc, fileName) {
+    if (!doc || doc.format !== "gt7-lap-comparison") return [addLapDoc(doc, fileName)];
+    const docs = Array.isArray(doc.laps) ? doc.laps : [];
+    const bad = text => [{ ok: false, text: `${fileName}: ${text}` }];
+    if (docs.length !== 2 || docs.some(d => !d || d.format !== "gt7-datalogger-lap" || !d.lap))
+      return bad("a lap comparison file must hold two gt7-datalogger-lap documents in laps[]; skipped.");
+    const target = docs.find(d => d.lap.id === doc.annotated_lap_id);
+    if (!target) return bad(`annotated_lap_id ${doc.annotated_lap_id} matches neither lap; skipped.`);
+    const ordered = [target, docs.find(d => d !== target)];
+    const fresh = ordered.filter(d => !laps.some(l => l.key === `${d.lap.session_id}-${d.lap.id}`));
+    if (laps.length + fresh.length > MAX_LAPS)
+      return bad(`needs ${fresh.length} free lap slot(s) but ${laps.length} of ${MAX_LAPS} are in use. Remove a lap or press Reset, then load it again.`);
+    if (!fresh.includes(target))
+      return bad(`session ${target.lap.session_id} lap ${target.lap.number} is already loaded without this analysis. Remove it, then load this file again.`);
+    return ordered.map((d, i) => addLapDoc(i === 0 && doc.annotations ? { ...d, annotations: doc.annotations } : d,
+                                           `${fileName} (lap id ${d.lap.id})`));
+  }
+
   async function loadFiles(fileList) {
     const files = [...fileList].filter(f => /\.json$/i.test(f.name))
       .sort((a, b) => a.name.localeCompare(b.name));
     const prog = $("progress");
     $("status").innerHTML = "";
     if (!files.length) { prog.textContent = "No .json files selected."; return; }
-    let added = 0;
+    let added = 0, skipped = 0;
     for (let i = 0; i < files.length; i++) {
       prog.textContent = `Reading ${i + 1} of ${files.length}: ${files[i].name}…`;
-      let r;
-      try { r = addLapDoc(JSON.parse(await files[i].text()), files[i].name); }
-      catch (err) { r = { ok: false, text: `${files[i].name}: could not read (${err.message}).` }; }
-      if (r.ok) added++;
-      showStatus(r);
+      let rs;
+      try { rs = addDoc(JSON.parse(await files[i].text()), files[i].name); }
+      catch (err) { rs = [{ ok: false, text: `${files[i].name}: could not read (${err.message}).` }]; }
+      rs.forEach(r => { if (r.ok) added++; else skipped++; showStatus(r); });
     }
-    prog.textContent = `${added} lap(s) loaded, ${files.length - added} file(s) skipped.`;
+    prog.textContent = `${added} lap(s) loaded${skipped ? `, ${skipped} skipped` : ""}.`;
   }
   function showStatus(r) {
     const d = document.createElement("div");
@@ -742,11 +764,10 @@ require([
     const l = annLap(); if (!l) return;
     const A = l.annotations;
     setActive(id);
-    $("follow").checked = false;
-    if (mode === "3d") { $("cam").value = "free"; resetCamera(); }
+    pauseFollow();
     if (id === "__summary") {
       const ext = extentOf(REGISTRY.tracks[trackIdx]);
-      view.goTo(mode === "3d" ? { target: ext.clone().expand(1.05), tilt: 40 } : ext.clone().expand(1.1));
+      appGoTo(mode === "3d" ? { target: ext.clone().expand(1.05), tilt: 40 } : ext.clone().expand(1.1));
       view.openPopup({ title: A.title || "Analysis", content: htmlDiv(summaryHtml(l)), location: ext.center });
       return;
     }
@@ -760,7 +781,7 @@ require([
     const g = s ? annSec[id] : (mode === "3d" ? annPt3[id] : annPt2[id]);
     const ext = s ? g.geometry.extent.clone().expand(1.35) : boxAround(g.geometry.x, g.geometry.y, 110);
     // In 3D look along the direction of travel, from behind and above the section.
-    view.goTo(mode === "3d" ? { target: ext, heading: hdg, tilt: 58 } : ext).catch(() => {});
+    appGoTo(mode === "3d" ? { target: ext, heading: hdg, tilt: 58 } : ext);
     view.openPopup({ features: [g], location: s ? ext.center : g.geometry });
   }
   $("marks").addEventListener("click", e => { const b = e.target.closest(".mk"); if (b) focusAnn(b.dataset.ann); });
@@ -892,6 +913,31 @@ require([
     const dx = (cam.position.x - s.x) / f.k, dy = (cam.position.y - s.y) / f.k;
     return { back: -(dx * f.fx + dy * f.fy), side: dx * f.rx + dy * f.ry, up: cam.position.z - z0,
              yaw: absolute ? cam.heading : ((cam.heading - s.hdg + 540) % 360) - 180, tilt: cam.tilt, absolute };
+  }
+  // The app's own camera moves (bookmarks, Zoom to circuit) are not the user taking hold of the camera:
+  // setBusy() must not capture their framing as the follow offset. Play cancels one still under way.
+  let appNav = null;
+  function appGoTo(target) {
+    if (appNav) appNav.abort();
+    const ac = appNav = new AbortController();
+    view.goTo(target, { signal: ac.signal }).catch(() => {}).finally(() => { if (appNav === ac) appNav = null; });
+  }
+  // A bookmark or Zoom to circuit stops following the car; Play picks it up again with the same camera.
+  let resumeCam = null, resumeFollow = false;
+  function pauseFollow() {
+    if (mode === "3d") {
+      if ($("cam").value !== "free") resumeCam = $("cam").value;
+      $("cam").value = "free"; resetCamera();
+    } else {
+      if ($("follow").checked) resumeFollow = true;
+      $("follow").checked = false;
+    }
+  }
+  function resumeFollowing() {
+    if (appNav) { appNav.abort(); appNav = null; }
+    if (mode === "3d" && $("cam").value === "free" && resumeCam) { $("cam").value = resumeCam; resetCamera(); }
+    if (mode === "2d" && resumeFollow && !$("follow").checked) { $("follow").checked = true; startFollow(); }
+    resumeCam = null; resumeFollow = false;
   }
   function resetCamera() {
     const main = mainLap();
@@ -1154,6 +1200,7 @@ require([
         produces: "composite-color",
         render() {
           const gl = this.gl, output = this.bindRenderTarget();
+          this.frames = (this.frames || 0) + 1;
           try {
             if (!this.car) initCarGL(this, gl);
             if (carPoses.length) drawCars(this, gl);
@@ -1259,8 +1306,10 @@ require([
       if (!camBusy) camGrab = null;
       if (camOffset && !camBusy && $("cam").value !== "free") {
         const cam = cameraFor(ms, z0 === null ? 0 : z0, camOffset);
-        sceneView.camera = cam;
-        lastCamSet = { x: cam.position.x, y: cam.position.y, z: cam.position.z };
+        const c = sceneView.camera, q = cam.position, same = c && Math.abs(c.position.x - q.x) < 0.01 && Math.abs(c.position.y - q.y) < 0.01 &&
+          Math.abs(c.position.z - q.z) < 0.01 && Math.abs(c.heading - cam.heading) < 0.01 && Math.abs(c.tilt - cam.tilt) < 0.01;
+        if (!same) sceneView.camera = cam; // a paused replay re-checks the camera four times a second
+        lastCamSet = { x: q.x, y: q.y, z: q.z };
         if (z0 === null) dirty = true; // keep trying until the terrain under the car has loaded
       }
     }
@@ -1279,8 +1328,10 @@ require([
       if (tMs >= end) { tMs = end; setPlaying(false); }
       dirty = true;
     }
-    // In 3D, keep refreshing while paused until terrain heights have loaded for every lap.
-    if (mode === "3d" && !playing && onTrack().some(l => !l.zs) && now - (frame.last3d || 0) > 250) { frame.last3d = now; dirty = true; }
+    // In 3D, keep refreshing while paused: the terrain heights for each lap arrive late, and the rendered
+    // terrain the camera keeps above starts coarse (it can read hundreds of metres too high near hills)
+    // and refines as tiles load, so the camera has to come back down to its preset.
+    if (mode === "3d" && !playing && now - (frame.last3d || 0) > 250) { frame.last3d = now; dirty = true; }
     if (dirty && trackIdx >= 0) { render(); dirty = false; }
     // Analysis markers animate: the 3D beacons on every frame, the 2D halos at about 15 Hz.
     if (beacons.length && annOn()) {
@@ -1315,7 +1366,7 @@ require([
     ["lines", "events", "labels"].forEach(id => { $(id).checked = true; });
     $("follow").checked = false;
     $("rate").value = "1"; rate = 1;
-    $("cam").value = "drone";
+    $("cam").value = "drone"; resumeCam = null; resumeFollow = false;
     $("annot").checked = true; annActive = null;
     if (view.popup) view.closePopup();
     $("progress").textContent = ""; $("status").innerHTML = "";
@@ -1330,7 +1381,10 @@ require([
   window.addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging"); loadFiles(e.dataTransfer.files); });
 
   $("track").onchange = e => setTrack(+e.target.value);
-  $("play").onclick = () => { if (!playing && tMs >= +$("scrub").max) tMs = 0; setPlaying(!playing); };
+  $("play").onclick = () => {
+    if (!playing) { if (tMs >= +$("scrub").max) tMs = 0; resumeFollowing(); }
+    setPlaying(!playing);
+  };
   $("restart").onclick = () => { tMs = 0; lastFrame = null; dirty = true; };
   document.querySelectorAll("[data-seek]").forEach(b => b.onclick = () => seek(+b.dataset.seek));
   $("rate").onchange = e => { rate = +e.target.value; };
@@ -1343,11 +1397,10 @@ require([
     const s = stateAt(main, tMs);
     view.goTo({ target: new Point({ x: s.x, y: s.y, spatialReference: SR }), zoom: Math.max(view.zoom, 18) }, { animate: false });
   }
-  $("follow").onchange = startFollow;
+  $("follow").onchange = () => { resumeFollow = false; startFollow(); };
   $("fit").onclick = () => {
-    $("follow").checked = false;
-    if (mode === "3d") { $("cam").value = "free"; resetCamera(); }
-    if (trackIdx >= 0) view.goTo(extentOf(REGISTRY.tracks[trackIdx]).clone().expand(1.15));
+    pauseFollow();
+    if (trackIdx >= 0) appGoTo(extentOf(REGISTRY.tracks[trackIdx]).clone().expand(1.15));
   };
   $("lines").onchange = e => { lapLayer.visible = shadowLayer.visible = e.target.checked; };
 
@@ -1372,6 +1425,8 @@ require([
     sceneView.on("click", onViewClick);
     watchPopup(sceneView);
     makeCarNode();
+    // A camera set before the view is ready is replaced when it starts up, so place it again then.
+    sceneView.when(() => { if (mode === "3d" && $("cam").value !== "free") resetCamera(); dirty = true; });
     // While the user drags, scrolls or uses the keyboard, stop steering the camera; afterwards, keep
     // following from wherever they left it. Keyboard navigation doesn't always flag the view as
     // interacting, so a key press on the scene counts as busy until 0.6 s after the last key-up.
@@ -1389,9 +1444,10 @@ require([
     });
     reactiveUtils.watch(() => sceneView.interacting || sceneView.navigating, setBusy);
   }
-  let keyBusy = false;
+  let keyBusy = false, userGrab = false;
   function setBusy() {
     const busy = keyBusy || sceneView.interacting || sceneView.navigating;
+    if (keyBusy || sceneView.interacting) userGrab = true;
     if (window.GT7_TEST_AFTER) (window.__busyLog = window.__busyLog || []).push([Math.round(tMs), busy]);
     if (busy === camBusy) return;
     camBusy = busy;
@@ -1399,7 +1455,7 @@ require([
     // so a drag during playback doesn't leave the camera tens of metres behind.
     const main = mainLap();
     if (busy && main && !camGrab) camGrab = { s: stateAt(main, tMs), z0: lastGround };
-    if (!busy) { camCapture = true; dirty = true; }
+    if (!busy) { camCapture = userGrab; userGrab = false; dirty = true; }
   }
   function setMode(m) {
     if (m === mode) return;
@@ -1430,7 +1486,7 @@ require([
   }
   $("m2d").onclick = () => setMode("2d");
   $("m3d").onclick = () => setMode("3d");
-  $("cam").onchange = resetCamera;
+  $("cam").onchange = () => { resumeCam = null; resetCamera(); };
   $("camReset").onclick = resetCamera;
   document.addEventListener("keydown", e => {
     if (trackIdx < 0 || e.target.tagName === "SELECT" || e.target.tagName === "BUTTON") return;
@@ -1451,7 +1507,7 @@ require([
 
   // Test hook: a page that defines window.GT7_TEST_DOCS = [{name, doc}, ...] gets them loaded at start.
   mapView.when(() => {
-    (window.GT7_TEST_DOCS || []).forEach(d => showStatus(addLapDoc(d.doc, d.name)));
+    (window.GT7_TEST_DOCS || []).forEach(d => addDoc(d.doc, d.name).forEach(showStatus));
     if (window.GT7_TEST_AFTER) window.GT7_TEST_AFTER({ loadFiles, setMode, focusAnn, annActive: () => annActive,
       annAt: (id, zUp = 0) => { const l = annLap(), A = l && l.annotations; if (!A) return null;
         const s = A.sections.find(x => x.id === id), p = A.points.find(x => x.id === id);
@@ -1459,7 +1515,7 @@ require([
         const z = mode === "3d" ? (beaconZ({ x: at.x, y: at.y, dist: s ? (s.from_m + s.to_m) / 2 : p.dist_m }) || 0) + zUp : undefined;
         const sp = view.toScreen(new Point({ x: at.x, y: at.y, z, spatialReference: SR })); return sp && { x: sp.x, y: sp.y }; },
       popupOpen: () => !!(view.popup && view.popup.visible), popupTitle: () => view.popup && view.popup.title, lapZ: () => mainLap() && mainLap().zs,
-      debug: () => JSON.stringify({ cam: sceneView && sceneView.camera && sceneView.camera.toJSON(), ready: sceneView && sceneView.ready,
+      debug: () => JSON.stringify({ nodeFrames: carNode && carNode.frames, nodeFailed: carNode && carNode.failed, poses: carPoses.length, camSel: $("cam").value, lastCamSet, cam: sceneView && sceneView.camera && sceneView.camera.toJSON(), ready: sceneView && sceneView.ready,
                                     sr: sceneView && sceneView.spatialReference && sceneView.spatialReference.wkid, offset: camOffset,
                                     ground: mainLap() ? groundAt(stateAt(mainLap(), tMs).x, stateAt(mainLap(), tMs).y) : null,
                                     busy: camBusy, interacting: sceneView && sceneView.interacting, navigating: sceneView && sceneView.navigating,
