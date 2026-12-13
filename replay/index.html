@@ -4,112 +4,153 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GT7 lap replay</title>
-<link rel="stylesheet" href="https://js.arcgis.com/4.34/esri/themes/dark/main.css">
+<script>
+  // Theme and palette are set before the stylesheets load, so the page never flashes the wrong theme.
+  (() => {
+    const q = new URLSearchParams(location.search), ls = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch (e) { return null; } };
+    // Theme mode is "system" (the default, follows the OS), "light" or "dark"; the palette defaults to cobalt.
+    // Settings saves only what the user picks, in localStorage. ?theme= and ?palette= override for one visit.
+    const PALETTES = ["cobalt", "violet", "graphite", "coral"];
+    const mode = q.get("theme") || ls("gt7-theme") || "system";
+    const theme = mode === "light" || mode === "dark" ? mode : (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    const palette = q.get("palette") || ls("gt7-palette");
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.themeMode = mode === "light" || mode === "dark" ? mode : "system";
+    document.documentElement.dataset.palette = PALETTES.includes(palette) ? palette : "cobalt";
+    document.write(`<link id="esriTheme" rel="stylesheet" href="https://js.arcgis.com/4.34/esri/themes/${document.documentElement.dataset.theme}/main.css">`);
+  })();
+</script>
 <script src="https://js.arcgis.com/4.34/"></script>
 <style>
+  /* Palettes set the hue of the neutrals (--h, --s) and the accent; themes set the lightness.
+     Keep the accent away from yellow (the main lap) and the car and analysis colours. */
+  :root[data-palette=cobalt]   { --h: 218; --s: 22%; --accent-d: #4c8dff; --accent-l: #1f5fd6; --map-accent: #4c8dff; }
+  :root[data-palette=violet]   { --h: 262; --s: 16%; --accent-d: #9d7bff; --accent-l: #6b3fe0; --map-accent: #9d7bff; }
+  :root[data-palette=graphite] { --h: 220; --s: 5%;  --accent-d: #e8eaed; --accent-l: #1d1f23; --map-accent: #ffffff; }
+  :root[data-palette=coral]    { --h: 350; --s: 12%; --accent-d: #ff6b8b; --accent-l: #c8325a; --map-accent: #ff6b8b; }
+  :root, :root[data-theme=dark] {
+    color-scheme: dark;
+    --panel: hsl(var(--h) var(--s) 9% / .93); --raised: hsl(var(--h) var(--s) 15%); --raised-hi: hsl(var(--h) var(--s) 20%);
+    --raised-on: hsl(var(--h) var(--s) 23%); --field: hsl(var(--h) var(--s) 17%); --sunken: hsl(var(--h) var(--s) 7%);
+    --track: hsl(var(--h) var(--s) 19%); --line: hsl(var(--h) var(--s) 22%); --line-hi: hsl(var(--h) var(--s) 30%);
+    --text: hsl(var(--h) 10% 93%); --text-hi: #fff; --muted: hsl(var(--h) 8% 70%); --dim: hsl(var(--h) 6% 58%);
+    --accent: var(--accent-d); --accent-ink: hsl(var(--h) 30% 8%); --shadow: 0 4px 16px rgba(0,0,0,.5);
+    --ahead: #7dd3fc; --behind: #f85149; --warn: #f0a35e; --thr: #3fb950; --brk: #f85149;
+  }
+  :root[data-palette=graphite][data-theme=dark] { --accent-ink: #111; }
+  :root[data-theme=light] {
+    color-scheme: light;
+    --panel: hsl(var(--h) calc(var(--s) + 10%) 98% / .95); --raised: hsl(var(--h) var(--s) 94%); --raised-hi: hsl(var(--h) var(--s) 90%);
+    --raised-on: hsl(var(--h) var(--s) 86%); --field: #fff; --sunken: #fff;
+    --track: hsl(var(--h) var(--s) 88%); --line: hsl(var(--h) var(--s) 84%); --line-hi: hsl(var(--h) var(--s) 72%);
+    --text: hsl(var(--h) 20% 13%); --text-hi: hsl(var(--h) 25% 6%); --muted: hsl(var(--h) 10% 36%); --dim: hsl(var(--h) 8% 44%);
+    --accent: var(--accent-l); --accent-ink: #fff; --shadow: 0 4px 16px rgba(0,0,0,.18);
+    --ahead: #0369a1; --behind: #cf222e; --warn: #9a4a00; --thr: #1a7f37; --brk: #cf222e;
+  }
   html, body, #view { margin: 0; padding: 0; width: 100%; height: 100%; background: #111; }
-  body { font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: #eee; }
+  body { font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: var(--text); }
   #panel {
     position: absolute; top: 12px; right: 12px; bottom: 12px; width: 330px; z-index: 10; overflow-y: auto;
-    background: rgba(18, 20, 24, 0.93); border: 1px solid #333; border-radius: 8px;
-    padding: 12px 14px; box-shadow: 0 4px 16px rgba(0,0,0,.5); box-sizing: border-box;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px 14px; box-shadow: var(--shadow); box-sizing: border-box;
   }
   #panel h1 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
-  h2 { font-size: 12px; color: #aaa; font-weight: 600; margin: 12px 0 4px; }
+  h2 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 12px 0 4px; }
   .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
-  select, button { background: #2a2d33; color: #eee; border: 1px solid #444; border-radius: 4px; padding: 5px 9px; font: inherit; }
+  select, button { background: var(--raised); color: var(--text); border: 1px solid var(--line-hi); border-radius: 4px; padding: 5px 9px; font: inherit; }
   button { cursor: pointer; }
   button:disabled { opacity: .45; cursor: default; }
-  button.primary { background: #c9a227; color: #111; border-color: #c9a227; font-weight: 600; }
-  :focus-visible { outline: 2px solid #c9a227; outline-offset: 1px; }
-  input[type=range] { width: 100%; accent-color: #c9a227; }
-  .clock { font-variant-numeric: tabular-nums; display: flex; justify-content: space-between; align-items: center; color: #bbb; font-size: 12px; }
+  button:not(:disabled):hover { background: var(--raised-hi); }
+  button.primary, button.primary:hover { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .clock { font-variant-numeric: tabular-nums; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; }
   .clock select { padding: 1px 4px; font-size: 12px; }
   .transport { display: flex; justify-content: center; align-items: center; gap: 6px; margin: 10px 0 6px; }
   .transport button { width: 40px; height: 40px; padding: 0; display: flex; flex-direction: column; align-items: center;
-                      justify-content: center; border-radius: 8px; background: #22252b; border-color: #3a3d44; }
-  .transport button:hover { background: #30343b; }
-  .transport svg { width: 20px; height: 20px; fill: #e6e6e6; }
-  .transport small { font-size: 9px; color: #999; line-height: 1; margin-top: 1px; }
+                      justify-content: center; border-radius: 8px; background: var(--raised); border-color: var(--line-hi); }
+  .transport button:hover { background: var(--raised-hi); }
+  .transport svg { width: 20px; height: 20px; fill: var(--text); }
+  .transport small { font-size: 9px; color: var(--dim); line-height: 1; margin-top: 1px; }
   .transport button[data-seek] svg { width: 17px; height: 17px; }
-  .transport .play { width: 54px; height: 54px; border-radius: 50%; background: #c9a227; border-color: #c9a227; margin: 0 4px; }
-  .transport .play:hover { background: #dbb43a; }
-  .transport .play svg { width: 26px; height: 26px; fill: #111; }
+  .transport .play { width: 54px; height: 54px; border-radius: 50%; background: var(--accent); border-color: var(--accent); margin: 0 4px; }
+  .transport .play:hover { background: var(--accent); filter: brightness(1.1); }
+  .transport .play svg { width: 26px; height: 26px; fill: var(--accent-ink); }
   #stats {
     position: absolute; top: 12px; left: 12px; z-index: 10; width: 420px; box-sizing: border-box;
-    background: rgba(18, 20, 24, 0.9); border: 1px solid #333; border-radius: 8px;
-    padding: 10px 12px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.5);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 12px 12px; box-shadow: var(--shadow);
   }
   #statsHead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
-  #corner { color: #c9a227; font-weight: 600; font-size: 15px; min-height: 20px; }
-  #dnow { color: #bbb; font-variant-numeric: tabular-nums; }
+  #corner { color: var(--accent); font-weight: 600; font-size: 15px; min-height: 20px; }
+  #dnow { color: var(--muted); font-variant-numeric: tabular-nums; }
   #statGrid { display: grid; grid-template-columns: 64px repeat(var(--cols, 1), minmax(0, 1fr)); column-gap: 8px; row-gap: 3px; align-items: center; }
-  #statGrid .k { color: #999; font-size: 12px; }
+  #statGrid .k { color: var(--dim); font-size: 12px; }
   #statGrid .c { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
-  #statGrid .c.main { color: #fff; }
+  #statGrid .c.main { color: var(--text-hi); }
   #statGrid .hd { font-size: 12px; font-weight: 600; display: flex; gap: 5px; align-items: center; justify-content: flex-end;
-                  padding-bottom: 4px; border-bottom: 2px solid var(--sw, #555); white-space: nowrap; overflow: hidden; }
-  #statGrid .hd small { color: #c9a227; font-weight: 600; }
+                  padding-bottom: 4px; border-bottom: 2px solid var(--sw, var(--line-hi)); white-space: nowrap; overflow: hidden; }
+  #statGrid .hd small { color: var(--accent); font-weight: 600; }
   #statGrid .big { font-size: 26px; line-height: 1.1; }
   #statGrid .mid { font-size: 18px; }
   #statGrid .gapc { font-size: 18px; border-radius: 4px; padding: 1px 6px; }
-  #statGrid .gapc.ahead { color: #7dd3fc; } #statGrid .gapc.behind { color: #f85149; }
-  #statGrid .gapc.main { color: #999; font-size: 13px; font-weight: 400; }
+  #statGrid .gapc.ahead { color: var(--ahead); } #statGrid .gapc.behind { color: var(--behind); }
+  #statGrid .gapc.main { color: var(--dim); font-size: 13px; font-weight: 400; }
   .pbar { display: flex; align-items: center; gap: 6px; }
-  .pbar .bar { height: 10px; background: #2c2f36; border-radius: 4px; overflow: hidden; flex: 1; }
+  .pbar .bar { height: 10px; background: var(--track); border-radius: 4px; overflow: hidden; flex: 1; }
   .pbar .bar > div { height: 100%; width: 0; }
-  .pbar.thr .bar > div { background: #3fb950; }
-  .pbar.brk .bar > div { background: #f85149; }
-  .pbar span { width: 34px; text-align: right; font-size: 12px; color: #ccc; }
+  .pbar.thr .bar > div { background: var(--thr); }
+  .pbar.brk .bar > div { background: var(--brk); }
+  .pbar span { width: 34px; text-align: right; font-size: 12px; color: var(--muted); }
   #laps { display: flex; flex-direction: column; gap: 4px; }
   .lap { display: grid; grid-template-columns: 1fr auto auto auto; gap: 5px; align-items: center;
-         background: #22252b; border-radius: 6px; padding: 5px 7px; border: 1px solid transparent; }
+         background: var(--raised); border-radius: 6px; padding: 5px 7px; border: 1px solid transparent; }
   .lap.main { border-color: #facc15; }
   .lap .nm { line-height: 1.25; }
-  .lap .nm small { color: #999; display: block; }
+  .lap .nm small { color: var(--dim); display: block; }
   .lap button { padding: 2px 6px; font-size: 12px; }
   .lap .offbar { grid-column: 1 / -1; display: flex; gap: 4px; align-items: center; margin-top: 3px;
-                 padding-top: 5px; border-top: 1px solid #333; font-size: 12px; }
-  .offbar input { width: 52px; background: #15171b; color: #eee; border: 1px solid #444; border-radius: 4px;
+                 padding-top: 5px; border-top: 1px solid var(--line); font-size: 12px; }
+  .offbar input { width: 52px; background: var(--sunken); color: var(--text); border: 1px solid var(--line-hi); border-radius: 4px;
                   padding: 2px 4px; font: inherit; text-align: right; }
-  .offbar input.bad { border-color: #f85149; }
+  .offbar input.bad { border-color: var(--behind); }
   .lap .offbar { flex-wrap: wrap; }
-  .offbar .offv { flex: 1 0 100%; order: -1; font-variant-numeric: tabular-nums; color: #bbb; }
-  .offbar .offv.on { color: #c9a227; font-weight: 600; }
-  #status { font-size: 12px; color: #bbb; margin-top: 6px; }
+  .offbar .offv { flex: 1 0 100%; order: -1; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .offbar .offv.on { color: var(--accent); font-weight: 600; }
+  #status { font-size: 12px; color: var(--muted); margin-top: 6px; }
   #status div { margin: 2px 0; }
-  #status .bad { color: #f0a35e; }
+  #status .bad { color: var(--warn); }
   #legend .ramp { height: 10px; border-radius: 3px; }
-  #legend .ends { display: flex; justify-content: space-between; color: #aaa; font-size: 11px; }
-  .foot { margin-top: 10px; color: #888; font-size: 11px; border-top: 1px solid #333; padding-top: 8px; }
+  #legend .ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+  .foot { margin-top: 10px; color: var(--dim); font-size: 11px; border-top: 1px solid var(--line); padding-top: 8px; }
   .checks label { margin-right: 10px; white-space: nowrap; }
   #empty { position: absolute; left: 24px; top: 24px; z-index: 5; max-width: 420px; pointer-events: none;
-           background: rgba(18,20,24,.85); border-radius: 8px; padding: 14px 16px; border: 1px solid #333; }
-  #empty b { color: #c9a227; }
+           background: var(--panel); border-radius: 8px; padding: 14px 16px; border: 1px solid var(--line); }
+  #empty b { color: var(--accent); }
   #drop { position: absolute; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center;
-          background: rgba(201,162,39,.18); border: 3px dashed #c9a227; font-size: 20px; font-weight: 600; pointer-events: none; }
+          background: color-mix(in srgb, var(--accent) 18%, transparent); border: 3px dashed var(--accent); font-size: 20px; font-weight: 600; pointer-events: none; }
   body.dragging #drop { display: flex; }
   .hidden { display: none !important; }
   .seg { display: flex; }
   .seg button { border-radius: 0; }
   .seg button:first-child { border-radius: 4px 0 0 4px; }
   .seg button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
-  .seg button.on { background: #c9a227; color: #111; border-color: #c9a227; font-weight: 600; }
-  .hint { color: #999; font-size: 11px; margin: 2px 0 6px; }
+  .seg button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .hint { color: var(--dim); font-size: 11px; margin: 2px 0 6px; }
   /* Analysis bookmarks along the bottom of the map */
   #marks { position: absolute; left: 12px; right: 362px; bottom: 22px; z-index: 10; display: flex; gap: 8px; align-items: stretch;
            overflow-x: auto; padding: 8px; box-sizing: border-box;
-           background: rgba(18, 20, 24, 0.9); border: 1px solid #333; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
+           background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
   #marks .mhead { flex: 0 0 auto; display: flex; flex-direction: column; justify-content: center; padding: 0 6px 0 2px;
-                  color: #aaa; font-size: 11px; line-height: 1.3; max-width: 150px; }
-  #marks .mhead b { color: #c9a227; font-size: 12px; }
+                  color: var(--muted); font-size: 11px; line-height: 1.3; max-width: 150px; }
+  #marks .mhead b { color: var(--accent); font-size: 12px; }
   .mk { flex: 0 0 auto; min-width: 112px; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left;
-        background: #22252b; border: 1px solid #3a3d44; border-left: 4px solid var(--k, #c9a227); border-radius: 6px; padding: 5px 9px; }
-  .mk:hover { background: #2c3038; }
-  .mk.on { background: #33373f; border-color: var(--k, #c9a227); box-shadow: 0 0 10px var(--k, #c9a227); }
+        background: var(--raised); border: 1px solid var(--line-hi); border-left: 4px solid var(--k, var(--accent)); border-radius: 6px; padding: 5px 9px; }
+  .mk:hover { background: var(--raised-hi); }
+  .mk.on { background: var(--raised-on); border-color: var(--k, var(--accent)); box-shadow: 0 0 10px var(--k, var(--accent)); }
   .mk .mt { font-weight: 600; white-space: nowrap; }
-  .mk .ml { font-variant-numeric: tabular-nums; font-weight: 600; color: #f85149; }
-  .mk .md { color: #999; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mk .ml { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--behind); }
+  .mk .md { color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* The docked popup sits in the left column, under the comparison panel and above the bookmarks.
      The view's UI is inset by the view padding (440 px on the left), hence the negative offset. */
   .esri-ui { overflow: visible !important; }
@@ -117,18 +158,44 @@
   .esri-popup--is-docked-bottom-left .esri-popup__main-container { width: 420px !important; max-height: calc(100% - 238px) !important; }
   .ann-pop p { margin: 0 0 8px; }
   .ann-pop table { width: 100%; border-collapse: collapse; margin: 4px 0 10px; font-size: 12px; }
-  .ann-pop th, .ann-pop td { padding: 3px 6px; border-bottom: 1px solid #3a3d44; text-align: left; font-weight: 400; vertical-align: top; }
-  .ann-pop tr:first-child th { color: #aaa; font-weight: 600; }
+  .ann-pop th, .ann-pop td { padding: 3px 6px; border-bottom: 1px solid var(--line-hi); text-align: left; font-weight: 400; vertical-align: top; }
+  .ann-pop tr:first-child th { color: var(--muted); font-weight: 600; }
   .ann-pop td { font-variant-numeric: tabular-nums; }
-  .ann-pop th:first-child { color: #bbb; }
-  #annLegend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: #bbb; margin: 2px 0 4px; }
+  .ann-pop th:first-child { color: var(--muted); }
+  #annLegend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); margin: 2px 0 4px; }
   /* Lap pills: every mention of a lap or car carries that car's colour, so the text works as a legend.
      paintPills() sets --lp and --lpt; the main lap is always yellow. */
-  .lp { display: inline-block; padding: 0 6px; border-radius: 9px; background: var(--lp, #4a4f58); color: var(--lpt, #eee);
+  .lp { display: inline-block; padding: 0 6px; border-radius: 9px; background: var(--lp, var(--line-hi)); color: var(--lpt, var(--text));
         font-weight: 600; line-height: 1.4; white-space: nowrap; }
-  .lp.none { background: transparent; color: #ddd; box-shadow: inset 0 0 0 1px #777; }
+  .lp.none { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--dim); }
   .lp.mainc { background: #facc15; color: #111; }
   #annLegend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; box-shadow: 0 0 6px currentColor; }
+  .muted { color: var(--dim); font-size: 12px; }
+  #settingsBtn { margin-left: auto; width: 30px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; }
+  #settingsBtn svg { width: 17px; height: 17px; fill: var(--text); }
+  #settingsBtn[aria-expanded=true] { background: var(--raised-on); border-color: var(--accent); }
+  #settings { margin: 6px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); padding: 8px 10px 10px; }
+  #settings .shead { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: 4px; }
+  #settings h3 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 8px 0 4px; }
+  #settings .seg button { flex: 1; }
+  #settings .seg { display: flex; }
+  .pal { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .pal button { display: flex; align-items: center; gap: 7px; text-align: left; padding: 6px 8px; }
+  .pal button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+  .pal .sw { width: 16px; height: 16px; border-radius: 50%; flex: 0 0 auto; box-shadow: inset 0 0 0 1px rgba(127,127,127,.5); }
+  #settings .note { color: var(--dim); font-size: 11px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #settings .note button { padding: 2px 8px; font-size: 11px; }
+  /* Samples: the files committed to the repo's sessions folder */
+  #samples { margin: 6px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); overflow: hidden; }
+  #samples .shead { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
+  #samples .shead a { color: var(--accent); }
+  #samples button.smp { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: transparent; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  #samples button.smp:last-child { border-bottom: 0; }
+  #samples button.smp:hover { background: var(--raised-hi); }
+  #samples .smp b { display: block; font-weight: 600; }
+  #samples .smp small { color: var(--dim); font-size: 11px; word-break: break-all; }
+  #samples .smsg { padding: 8px; color: var(--muted); font-size: 12px; }
+  #samples .smsg.bad { color: var(--warn); }
 </style>
 </head>
 <body>
@@ -138,7 +205,7 @@
   or select them together and drop them on the map. Laps on the same circuit replay together: one <span class="lp mainc">main lap</span> (always yellow) and up to two shadow cars.
   A lap file with an analysis block (made by <code>tools/annotate_lap.py</code>), or a lap comparison file holding two laps and their analysis
   (made by the <code>gt7-lap-compare</code> skill), also shows the analysis on the track, with bookmarks along the bottom.
-  <div id="known" style="margin-top:6px;color:#aaa"></div>
+  <div id="known" style="margin-top:6px;color:var(--muted)"></div>
 </div>
 <div id="drop">Drop lap files to load them</div>
 <div id="marks" class="hidden" role="toolbar" aria-label="Analysis bookmarks"></div>
@@ -150,10 +217,28 @@
   <h1>GT7 lap replay</h1>
   <div class="row">
     <button class="primary" id="load">Load laps…</button>
+    <button id="samplesBtn" aria-expanded="false" aria-controls="samples" title="Load a sample file from the repo's sessions folder">Samples</button>
     <button id="reset" title="Remove all laps and start again">Reset</button>
+    <button id="settingsBtn" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L14.9 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.4 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.7h4l.4-2.7a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12.9 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-.9 0)"/></svg></button>
     <input type="file" id="file" accept=".json,application/json" multiple class="hidden">
   </div>
-  <div id="progress" style="font-size:12px;color:#ddd;margin-top:6px"></div>
+  <div id="samples" class="hidden" role="region" aria-label="Sample files"></div>
+  <div id="settings" class="hidden" role="region" aria-label="Settings">
+    <div class="shead"><span>Settings</span><button id="settingsClose" aria-label="Close settings">×</button></div>
+    <h3>Theme</h3>
+    <div class="seg" role="group" aria-label="Theme">
+      <button data-mode="system">System</button><button data-mode="light">Light</button><button data-mode="dark">Dark</button>
+    </div>
+    <h3>Colour palette</h3>
+    <div class="pal" role="group" aria-label="Colour palette">
+      <button data-pal="cobalt"><span class="sw" style="background:#4c8dff"></span>A. Cobalt</button>
+      <button data-pal="violet"><span class="sw" style="background:#9d7bff"></span>B. Violet</button>
+      <button data-pal="graphite"><span class="sw" style="background:linear-gradient(135deg,#e8eaed 50%,#1d1f23 50%)"></span>C. Graphite</button>
+      <button data-pal="coral"><span class="sw" style="background:#ff6b8b"></span>D. Coral</button>
+    </div>
+    <div class="note"><span>Saved in this browser.</span><button id="settingsReset" title="Back to System theme and the Cobalt palette">Defaults</button></div>
+  </div>
+  <div id="progress" style="font-size:12px;color:var(--text);margin-top:6px"></div>
   <div id="status"></div>
 
   <div id="player" class="hidden">
@@ -251,6 +336,8 @@ require([
     const i = Math.min(STOPS.length - 2, Math.floor(f)), r = f - i;
     return STOPS[i].map((c, k) => Math.round(c + (STOPS[i + 1][k] - c) * r));
   }
+  // Map graphics (circuit and corner markers, analysis notes) use the palette's map accent, which stays the same in both themes.
+  let ACCENT_HEX = getComputedStyle(document.documentElement).getPropertyValue("--map-accent").trim() || "#4c8dff";
   const trackLabel = tr => tr.layout ? `${tr.name} (${tr.layout})` : tr.name;
 
   // ---------- map ----------
@@ -298,7 +385,7 @@ require([
   REGISTRY.tracks.forEach(tr => {
     const c = extentOf(tr).center;
     registryLayer.addMany([
-      new Graphic({ geometry: c, symbol: { type: "simple-marker", size: 10, color: [201, 162, 39], outline: { color: "black", width: 1 } } }),
+      new Graphic({ geometry: c, symbol: { type: "simple-marker", size: 10, color: ACCENT_HEX, outline: { color: "black", width: 1 } } }),
       new Graphic({ geometry: c, symbol: { type: "text", text: trackLabel(tr), color: "white", haloColor: "black", haloSize: 1.5,
                                            yoffset: 12, font: { size: 12, weight: "bold" } } })
     ]);
@@ -477,7 +564,7 @@ require([
       const g = new Point({ x: c.x, y: c.y, spatialReference: SR });
       cornerLayer.addMany([
         new Graphic({ geometry: g, attributes: c,
-                      symbol: { type: "simple-marker", size: 7, color: [201, 162, 39], outline: { color: "black", width: 1 } } }),
+                      symbol: { type: "simple-marker", size: 7, color: ACCENT_HEX, outline: { color: "black", width: 1 } } }),
         new Graphic({ geometry: g, attributes: c,
                       symbol: { type: "text", text: `T${c.n}`, color: "white", haloColor: [0, 0, 0, 0.85], haloSize: 1.5,
                                 yoffset: 9, font: { size: 11, weight: "bold" } } })
@@ -596,7 +683,7 @@ require([
   // all in metres along that lap's own samples.dist. They are drawn on that lap's path.
   const KIND = { incident: { hex: "#ff3b5c", name: "Incident" }, brake: { hex: "#ff9f1c", name: "Braking" },
                  throttle: { hex: "#39ff88", name: "Throttle" }, line: { hex: "#22d3ee", name: "Line" },
-                 info: { hex: "#c9a227", name: "Note" } };
+                 info: { hex: ACCENT_HEX, name: "Note" } };
   const kindOf = k => KIND[k] || KIND.info;
   const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const CORRIDOR_M = 13;   // half-width of a section polygon, ground metres
@@ -651,13 +738,13 @@ require([
       h += `<table><tr><th></th><th>${n.me}</th><th>${n.ref}</th></tr>` +
            s.facts.map(f => `<tr><th>${lapText(l, f[0])}</th><td>${lapText(l, f[1])}</td><td>${lapText(l, f[2])}</td></tr>`).join("") + `</table>`;
     if (s.action) h += `<p><b>Next time:</b> ${lapText(l, s.action)}</p>`;
-    h += `<p style="color:#999;font-size:12px">${nf(s.from_m)}–${nf(s.to_m)} m into ${n.me}` +
+    h += `<p class="muted">${nf(s.from_m)}–${nf(s.to_m)} m into ${n.me}` +
          `${isFinite(s.loss_s) ? ` · ${lossTxt(s.loss_s)} against ${n.ref}` : ""}</p>`;
     return h;
   }
   function pointHtml(l, p) {
     const s = p.section && l.annotations.sections.find(x => x.id === p.section);
-    return `<p>${lapText(l, p.text)}</p><p style="color:#999;font-size:12px">${nf(p.dist_m)} m into ${names(l).me}` +
+    return `<p>${lapText(l, p.text)}</p><p class="muted">${nf(p.dist_m)} m into ${names(l).me}` +
            `${s ? ` · part of ${esc(s.title)}` : ""}</p>`;
   }
   function summaryHtml(l) {
@@ -665,7 +752,7 @@ require([
     const secs = [...A.sections].sort((a, b) => (b.loss_s || 0) - (a.loss_s || 0));
     return `<p>${lapText(l, A.summary)}</p><table><tr><th>Where</th><th>Loss</th></tr>` +
       secs.map(s => `<tr><th>${lapText(l, s.title)}</th><td>${esc(lossTxt(s.loss_s))}</td></tr>`).join("") + `</table>` +
-      `<p style="color:#999;font-size:12px">${n.me} ${fmt(l.time_ms)}${A.compared && A.compared.time_ms ? ` against ${n.ref} ${fmt(A.compared.time_ms)}` : ""}. Pick a bookmark below to go to each section.</p>`;
+      `<p class="muted">${n.me} ${fmt(l.time_ms)}${A.compared && A.compared.time_ms ? ` against ${n.ref} ${fmt(A.compared.time_ms)}` : ""}. Pick a bookmark below to go to each section.</p>`;
   }
   function haloSym(rgb, t, on) {
     const f = 0.5 + 0.5 * Math.sin(t * 4);
@@ -730,7 +817,7 @@ require([
     const gap = A.compared && A.compared.time_ms ? (l.time_ms - A.compared.time_ms) / 1000 : null;
     $("marks").innerHTML =
       `<div class="mhead"><b>${n.me} vs ${n.ref}</b><span>${secs.length} sections in lap order; #1 is the biggest loss</span></div>` +
-      `<button class="mk" data-ann="__summary" style="--k:#c9a227" title="Whole-lap summary"><span class="mt">Summary</span>` +
+      `<button class="mk" data-ann="__summary" style="--k:${KIND.info.hex}" title="Whole-lap summary"><span class="mt">Summary</span>` +
       `<span class="ml">${gap === null ? "" : lossTxt(gap)}</span><span class="md">whole lap</span></button>` +
       secs.map(s => `<button class="mk" data-ann="${esc(s.id)}" style="--k:${kindOf(s.kind).hex}" title="${esc(s.title)} (${kindOf(s.kind).name.toLowerCase()})">` +
         `<span class="mt">${lapText(l, s.title)}</span><span class="ml">${esc(lossTxt(s.loss_s))}</span>` +
@@ -1355,6 +1442,94 @@ require([
   function seek(dt) { tMs = Math.max(0, Math.min(+$("scrub").max, tMs + dt)); lastFrame = null; dirty = true; }
 
   // ---------- UI ----------
+  // ---------- samples ----------
+  // Lists the .json files in the repo's sessions folder through the GitHub API and downloads the chosen one.
+  // Line map and annotation inputs (_lines.json, _annotations.json) are not files the app can load, so they are left out.
+  const SAMPLES_REPO = "phaakma/gt7-sessions", SAMPLES_DIR = "sessions";
+  let samplesCache = null;
+  const sampleLabel = n => {
+    const m = n.match(/^(\d{4}-\d{2}-\d{2})_([^_]+)_([^_]+)_(.+?)(?:_(comparison|annotated))?\.json$/i);
+    if (!m) return { title: n, sub: "" };
+    const what = m[4].replace(/^lap-(\d+)-vs-(\d+)$/i, "lap $1 vs lap $2").replace(/^lap-(\d+)$/i, "lap $1").replace(/^session-(\d+)$/i, "session $1");
+    return { title: `${m[2].replace(/-/g, " ")}, ${m[3].replace(/-/g, " ")}: ${what}${m[5] ? ` (${m[5].toLowerCase()})` : ""}`, sub: m[1] };
+  };
+  async function showSamples() {
+    const box = $("samples");
+    const head = `<div class="shead"><span>Files in <a href="https://github.com/${SAMPLES_REPO}/tree/main/${SAMPLES_DIR}" target="_blank" rel="noopener">${SAMPLES_DIR}/</a> on GitHub</span><button id="samplesClose" aria-label="Close samples">×</button></div>`;
+    box.innerHTML = head + `<div class="smsg">Listing files…</div>`;
+    $("samplesClose").onclick = toggleSamples;
+    try {
+      if (!samplesCache) {
+        const r = await fetch(`https://api.github.com/repos/${SAMPLES_REPO}/contents/${SAMPLES_DIR}?ref=main`, { headers: { Accept: "application/vnd.github+json" } });
+        if (!r.ok) throw new Error(r.status === 403 ? "GitHub's hourly limit for anonymous requests was reached; try again later" : `GitHub answered ${r.status}`);
+        samplesCache = (await r.json()).filter(f => f.type === "file" && /\.json$/i.test(f.name) && !/_(lines|annotations)\.json$/i.test(f.name))
+          .sort((a, b) => b.name.localeCompare(a.name));
+      }
+      if (!samplesCache.length) { box.innerHTML = head + `<div class="smsg">No sample files yet.</div>`; }
+      else box.innerHTML = head + samplesCache.map((f, i) => { const L = sampleLabel(f.name);
+        return `<button class="smp" data-i="${i}"><b>${esc(L.title)}</b><small>${L.sub ? esc(L.sub) + " · " : ""}${(f.size / 1048576).toFixed(1)} MB · ${esc(f.name)}</small></button>`; }).join("");
+    } catch (err) { box.innerHTML = head + `<div class="smsg bad">Could not list the samples: ${esc(err.message)}.</div>`; }
+    $("samplesClose").onclick = toggleSamples;
+    box.querySelectorAll("button.smp").forEach(b => b.onclick = () => loadSample(samplesCache[+b.dataset.i]));
+  }
+  async function loadSample(f) {
+    toggleSamples(false);
+    $("status").innerHTML = "";
+    $("progress").textContent = `Downloading ${f.name} (${(f.size / 1048576).toFixed(1)} MB)…`;
+    try {
+      const r = await fetch(f.download_url);
+      if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+      await loadFiles([new File([await r.blob()], f.name, { type: "application/json" })]);
+    } catch (err) { $("progress").textContent = ""; showStatus({ ok: false, text: `${f.name}: could not download (${err.message}).` }); }
+  }
+  function toggleSamples(open) {
+    const box = $("samples"), show = typeof open === "boolean" ? open : box.classList.contains("hidden");
+    box.classList.toggle("hidden", !show);
+    $("samplesBtn").setAttribute("aria-expanded", String(show));
+    if (show) { showSamples(); if ($("settings")) { $("settings").classList.add("hidden"); $("settingsBtn").setAttribute("aria-expanded", "false"); } }
+  }
+  $("samplesBtn").onclick = () => toggleSamples();
+
+  // ---------- settings: theme and palette ----------
+  const root = document.documentElement, systemLight = matchMedia("(prefers-color-scheme: light)");
+  const store = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+  function applyTheme() {
+    const m = root.dataset.themeMode, t = m === "light" || m === "dark" ? m : (systemLight.matches ? "light" : "dark");
+    if (root.dataset.theme !== t) { root.dataset.theme = t; $("esriTheme").href = `https://js.arcgis.com/4.34/esri/themes/${t}/main.css`; }
+    paintSettings();
+  }
+  // Map graphics use the palette's map accent: recolour the circuit and corner markers and redraw the analysis.
+  function applyAccent() {
+    ACCENT_HEX = getComputedStyle(root).getPropertyValue("--map-accent").trim() || "#4c8dff";
+    KIND.info.hex = ACCENT_HEX;
+    [registryLayer, cornerLayer].forEach(L => L.graphics.forEach(g => {
+      if (g.symbol && g.symbol.type === "simple-marker") { const sy = g.symbol.clone(); sy.color = ACCENT_HEX; g.symbol = sy; } }));
+    if (laps.length) drawAnnotations();
+    paintSettings();
+  }
+  function paintSettings() {
+    document.querySelectorAll("#settings [data-mode]").forEach(b => { const on = b.dataset.mode === root.dataset.themeMode;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+    document.querySelectorAll("#settings [data-pal]").forEach(b => { const on = b.dataset.pal === root.dataset.palette;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+  }
+  document.querySelectorAll("#settings [data-mode]").forEach(b => b.onclick = () => {
+    root.dataset.themeMode = b.dataset.mode; store("gt7-theme", b.dataset.mode === "system" ? null : b.dataset.mode); applyTheme(); });
+  document.querySelectorAll("#settings [data-pal]").forEach(b => b.onclick = () => {
+    root.dataset.palette = b.dataset.pal; store("gt7-palette", b.dataset.pal === "cobalt" ? null : b.dataset.pal); applyAccent(); });
+  $("settingsReset").onclick = () => {
+    store("gt7-theme", null); store("gt7-palette", null);
+    root.dataset.themeMode = "system"; root.dataset.palette = "cobalt"; applyTheme(); applyAccent(); };
+  systemLight.addEventListener("change", () => { if (root.dataset.themeMode === "system") applyTheme(); });
+  function toggleSettings(open) {
+    const box = $("settings"), show = typeof open === "boolean" ? open : box.classList.contains("hidden");
+    box.classList.toggle("hidden", !show); $("settingsBtn").setAttribute("aria-expanded", String(show));
+    if (show) toggleSamples(false);
+  }
+  $("settingsBtn").onclick = () => toggleSettings();
+  $("settingsClose").onclick = () => toggleSettings(false);
+  paintSettings();
+
   $("load").onclick = () => $("file").click();
   $("file").onchange = e => { loadFiles(e.target.files); e.target.value = ""; };
   // Reset: remove every lap and return to the start-up state, ready for new files.

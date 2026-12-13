@@ -1,5 +1,7 @@
 # GT7 Session Analysis: reference
 
+**[Open the GT7 lap replay app](https://phaakma.github.io/gt7-sessions/)**: press **Samples** to load any lap file committed to `sessions/`.
+
 Reference material moved out of [AGENTS.md](AGENTS.md) so it isn't loaded into every prompt. Read it when building a line map, using the replay app, or adding a circuit.
 
 ## Folder layout
@@ -49,6 +51,8 @@ A line map draws the driven path of every lap from `pos_x`/`pos_z`, with close-u
 - GT7 originals (Lago Maggiore, the Lake Louise layout) have no real location. Place them at true scale on open water with `tools/place_track.py`, and never fit them to OpenStreetMap. Site each one in or near its themed home region where there's room (Lago Maggiore on Lake Maggiore, Italy). Use Lake Taupō (the script's default) for circuits with no obvious home. The imagery and elevation under a placed circuit mean nothing, and the 3D car runs flat on the water surface, not on GT7's `pos_y` height.
 - **Hosted copy:** GitHub Pages serves the app at https://phaakma.github.io/gt7-sessions/ (deployed by `.github/workflows/pages.yml` on each push to `main` that changes `replay/`). Try it with `sessions/2026-12-13_Lago-Maggiore_TT-Cup_lap-127-vs-68_comparison.json`.
 - **The app:** `replay/index.html` uses the ArcGIS Maps SDK for JavaScript with World Imagery. Its **Load laps** button (or dropping several files on the map at once) reads `gt7-datalogger-lap` files in the browser. It holds at most three laps; extra files are skipped with a message, and there is deliberately no folder load. **Reset**, next to **Load laps**, removes every lap and returns the app to its start-up state (2D map, all circuits in view).
+  - **Samples** lists the loadable `.json` files in this repo's `sessions/` folder (read through the GitHub API, so a pushed file appears without a redeploy) and loads the one picked. `_lines.json` and `_annotations.json` files are left out.
+  - The **Settings** cog sets the theme (System, the default, follows the OS; or Light or Dark) and the colour palette (A. Cobalt, the default; B. Violet; C. Graphite; D. Coral). Choices are saved in the browser's localStorage. The main lap stays yellow and the car and analysis colours are the same in every palette. Add `?theme=light` or `?palette=violet` to the URL to override for one visit.
   - It recognises the circuit by comparing the lap's GT7 coordinates with each registered circuit's outline, then zooms to it.
   - Laps on the same circuit replay together as shadow cars, synced by lap time, with a gap to the main lap at the same distance.
   - Each shadow lap in the lap list has an offset bar: **Back** and **Forward** shift the car by the step in the box (seconds, default 1), **Actual** returns it to zero. The offset is shown above the bar. It moves the car, the gap readout and the playback end; the main lap is never offset.
