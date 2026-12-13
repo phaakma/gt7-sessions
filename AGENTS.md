@@ -8,7 +8,7 @@ Your job is to:
 2. Compare sessions to find trends, recurring mistakes and progress against earlier targets.
 3. Keep `progress.md` up to date.
 
-Folder layout, line map build steps and the map replay app are in [README.md](README.md). Read it only when you need them.
+Folder layout, line map build steps and the map replay app internals are in [docs/development.md](docs/development.md). Read it only when you need them.
 
 ## Folders
 - `raw/<Circuit>_<Car>/`: exports from the app, never edited. A session export stays as its folder (`gt7-session-NN/`).
@@ -72,7 +72,7 @@ Treat a corner as a **spin or big moment** when the minimum speed drops below ~2
 1. Save the export unchanged in `raw/<Circuit>_<Car>/` (same short names as the review file).
 2. Check the `format` field. Read the whole analysis before drawing conclusions, and read the lap samples for the incidents and big losses it points to.
 3. Write `sessions/<name>.md` using the template below.
-4. Build the line map (session exports only; steps in [README.md](README.md#line-map)), and link it in the review's **Data notes**. For an analysis-only export, skip it and say so.
+4. Build the line map (session exports only; steps in [docs/development.md](docs/development.md#line-map)), and link it in the review's **Data notes**. For an analysis-only export, skip it and say so.
 5. Add a row to `progress.md`.
 6. Check the previous session's **Targets for next session** against the new data, and report each one as met, not met or not tested.
 
