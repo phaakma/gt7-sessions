@@ -24,17 +24,17 @@ gt7-sessions/
 │   ├── line_map.py                   ← builds the line map from a session export
 │   └── line_map_template.html        ← page template used by line_map.py
 ├── replay/            ← map replay app (index.html)
-└── sessions/          ← one review document per session
-    ├── 2026-12-11_Gilles-Villeneuve_SF19_session-06.md
-    ├── 2026-12-12_Lago-Maggiore_TT-Cup_session-18.md
-    ├── 2026-12-12_Lago-Maggiore_TT-Cup_session-18_lines.json   ← line map config
-    └── 2026-12-12_Lago-Maggiore_TT-Cup_session-18_lines.html   ← line map
+└── sessions/          ← session reviews, line maps and replay-app files
+    ├── <date>_<Circuit>_<Car>_session-NN.md          ← review
+    ├── <date>_<Circuit>_<Car>_session-NN_lines.json  ← line map config
+    ├── <date>_<Circuit>_<Car>_session-NN_lines.html  ← line map
+    └── <date>_<Circuit>_<Car>_lap-NN-vs-NN_comparison.json  ← replay-app comparison file
 ```
 
 ## Line map
 A line map draws the driven path of every lap from `pos_x`/`pos_z`, with close-ups of the corners the key findings discuss. It needs lap samples, so build it only from a `gt7-datalogger-session` export. Skip it for an analysis-only export, and say so in the review's **Data notes**.
 
-1. Write `sessions/<name>_lines.json`. Use `sessions/2026-12-12_Lago-Maggiore_TT-Cup_session-18_lines.json` as the example:
+1. Write `sessions/<name>_lines.json`:
    - `title`, `subtitle`, and `source` (the raw folder).
    - `highlight`: up to 2 lap numbers to colour besides the reference lap, which always gets colour 1. Choose the laps the findings compare (the best example of a fix, an incident lap). Other laps are drawn grey. Never add more colours: 3 is the limit for overlapping lines.
    - `panels`: one per key finding, in finding order. Each has `lo`/`hi` (distance range in m), `corners` (corner numbers whose road-edge ticks to draw), `title` (corner and distance range), and `caption` (one line naming the better lap first, per the Style rule). Optionally add `ann` (`[lap, distance_m, label]` markers, for example an off-track or a snap) and `pad` (m).
@@ -68,11 +68,11 @@ A line map draws the driven path of every lap from `pos_x`/`pos_z`, with close-u
   - Each **point** (`id`, `section`, `dist_m`, `kind`, `title`, `text`) gets a pulsing marker in 2D. In 3D it gets a neon beacon (beam, bobbing orb, ground ripple) drawn by the render node, with a clickable label at the orb.
   - `kind` is `incident` (red), `brake` (orange), `throttle` (green), `line` (cyan) or `info` (gold).
   - All distances are metres along the annotated lap's own `samples.dist`. Text can quote distances on another basis if `dist_basis` says so.
-  - **To make one:** write `sessions/<name>_annotations.json` (example: `sessions/2026-12-12_Lago-Maggiore_TT-Cup_lap-61_annotations.json`), then run
+  - **To make one:** write `sessions/<name>_annotations.json`, then run
     `uv run --isolated --no-project --managed-python python -I tools/annotate_lap.py raw/<Circuit>_<Car>/<lap>.json sessions/<name>_annotations.json sessions/<name>_annotated.json`.
     It checks the distances and ids and writes an annotated copy; the raw lap is never edited. Load the `_annotated.json` file in the app.
 - **Lap comparison files:** a `gt7-lap-comparison` file holds two complete lap documents (`laps[]`, annotated lap first), `annotated_lap_id` and one `annotations` block (the format above, with distances along the annotated lap). The app loads both laps from the one file: the annotated lap becomes the main lap with the analysis, and the other becomes its shadow. It needs two free lap slots and loads nothing if it doesn't have them.
-  - **To make one:** use the `gt7-lap-compare` skill ([SKILL.md](../.claude/skills/gt7-lap-compare/SKILL.md)). Its `compare_laps.py measure` aligns the two laps by position and drafts the sections with losses and facts. You or the agent then write the commentary, and `compare_laps.py pack` validates it and writes the file. Example: `sessions/2026-12-12_Lago-Maggiore_TT-Cup_lap-61-vs-68_comparison.json`.
+  - **To make one:** use the `gt7-lap-compare` skill ([SKILL.md](../.claude/skills/gt7-lap-compare/SKILL.md)). Its `compare_laps.py measure` aligns the two laps by position and drafts the sections with losses and facts. You or the agent then write the commentary, and `compare_laps.py pack` validates it and writes the file. Example: `sessions/2026-12-12_Lago-Maggiore_TT-Cup_lap-127-vs-68_comparison.json`.
   - **Other agents:** upload `SKILL.md` and the two lap files to ChatGPT or Copilot. The script is embedded in SKILL.md, and the agent needs code execution to run it. After editing `compare_laps.py`, run `tools/build_skill.py` to refresh the embedded copy.
 - **Car models:** `tools/make_car_models.py` writes each model twice, as `tools/ref/car_<name>.glb` and `tools/ref/car_<name>.json` (flat vertex arrays). `build_replay_app.py` embeds the `.json` arrays, and rebuilding the app is needed after either changes.
   - The app draws the cars itself, in a `RenderNode` inside the scene's render pass and from the same snapshot that sets the camera. That keeps the car and camera in step; layer graphics lag the camera and made the car surge back and forth.
