@@ -62,10 +62,9 @@
   .pbar.brk .bar > div { background: #f85149; }
   .pbar span { width: 34px; text-align: right; font-size: 12px; color: #ccc; }
   #laps { display: flex; flex-direction: column; gap: 4px; }
-  .lap { display: grid; grid-template-columns: 14px 1fr auto auto auto; gap: 5px; align-items: center;
+  .lap { display: grid; grid-template-columns: 1fr auto auto auto; gap: 5px; align-items: center;
          background: #22252b; border-radius: 6px; padding: 5px 7px; border: 1px solid transparent; }
-  .lap.main { border-color: #c9a227; }
-  .lap .sw { width: 12px; height: 12px; border-radius: 3px; border: 1px solid #000; }
+  .lap.main { border-color: #facc15; }
   .lap .nm { line-height: 1.25; }
   .lap .nm small { color: #999; display: block; }
   .lap button { padding: 2px 6px; font-size: 12px; }
@@ -123,6 +122,12 @@
   .ann-pop td { font-variant-numeric: tabular-nums; }
   .ann-pop th:first-child { color: #bbb; }
   #annLegend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: #bbb; margin: 2px 0 4px; }
+  /* Lap pills: every mention of a lap or car carries that car's colour, so the text works as a legend.
+     paintPills() sets --lp and --lpt; the main lap is always yellow. */
+  .lp { display: inline-block; padding: 0 6px; border-radius: 9px; background: var(--lp, #4a4f58); color: var(--lpt, #eee);
+        font-weight: 600; line-height: 1.4; white-space: nowrap; }
+  .lp.none { background: transparent; color: #ddd; box-shadow: inset 0 0 0 1px #777; }
+  .lp.mainc { background: #facc15; color: #111; }
   #annLegend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; box-shadow: 0 0 6px currentColor; }
 </style>
 </head>
@@ -130,7 +135,7 @@
 <div id="view"></div>
 <div id="empty">
   <b>Load laps to start.</b> Choose up to three gt7-datalogger lap files (<code>lap-NNN-id.json</code> or a single-lap export),
-  or select them together and drop them on the map. Laps on the same circuit replay together: one main lap and up to two shadow cars.
+  or select them together and drop them on the map. Laps on the same circuit replay together: one <span class="lp mainc">main lap</span> (always yellow) and up to two shadow cars.
   A lap file with an analysis block (made by <code>tools/annotate_lap.py</code>) also shows the analysis on the track, with bookmarks along the bottom.
   <div id="known" style="margin-top:6px;color:#aaa"></div>
 </div>
@@ -171,7 +176,7 @@
         </select>
         <button id="camReset" title="Put the camera back to the preset position">Reset</button>
       </div>
-      <div class="hint">Drag, scroll or use the arrow keys on the scene to move the camera. It keeps following the main car from the new position.</div>
+      <div class="hint">Drag, scroll or use the arrow keys on the scene to move the camera. It keeps following the <span class="lp mainc">main car</span> from the new position.</div>
     </div>
     <div class="transport" role="group" aria-label="Playback">
       <button id="restart" title="Back to the start (Home)" aria-label="Back to the start">
@@ -199,7 +204,7 @@
     <div id="laps"></div>
 
     <div class="row checks" style="flex-wrap:wrap">
-      <label id="followLbl"><input type="checkbox" id="follow"> Follow main car</label>
+      <label id="followLbl"><input type="checkbox" id="follow"> Follow <span class="lp mainc">main car</span></label>
       <label><input type="checkbox" id="lines" checked> Lap lines</label>
       <label><input type="checkbox" id="events" checked> Events</label>
       <label><input type="checkbox" id="labels" checked> Corners</label>
@@ -209,7 +214,7 @@
     <div class="row"><button id="fit">Zoom to circuit</button></div>
     <div id="legend">
       <div class="ramp" id="ramp"></div>
-      <div class="ends"><span id="vmin"></span><span>main lap speed (km/h)</span><span id="vmax"></span></div>
+      <div class="ends"><span id="vmin"></span><span><span class="lp mainc">main lap</span> speed (km/h)</span><span id="vmax"></span></div>
     </div>
   </div>
   <div class="foot" id="foot">Space play/pause, ←/→ ±1 s, Shift+←/→ ±5 s, Home to the start (when the map isn't focused), click a corner label to jump to it. Analysis bookmarks (bottom) move the replay to a section, frame it and open its commentary; click a highlighted section or marker on the track for the same.</div>
@@ -234,7 +239,9 @@ require([
   const fmt = ms => { const m = Math.floor(ms / 60000), s = (ms - m * 60000) / 1000; return `${m}:${s.toFixed(3).padStart(6, "0")}`; };
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const STOPS = [[13, 8, 135], [126, 3, 168], [204, 71, 120], [248, 149, 64], [240, 249, 33]]; // plasma
-  const CAR_COLOURS = ["#ffffff", "#22d3ee", "#f472b6", "#a3e635", "#fb923c", "#a78bfa", "#facc15", "#f87171", "#2dd4bf"];
+  // The main lap's car is always yellow. Each lap also keeps its own shadow colour, shown whenever it isn't the main lap.
+  const MAIN_COLOUR = "#facc15";
+  const CAR_COLOURS = ["#22d3ee", "#f472b6", "#a3e635", "#fb923c", "#a78bfa", "#2dd4bf"];
   const NBINS = 16;
   const STEP = 3; // 60 Hz -> 20 Hz
   const MAX_LAPS = 3; // one main lap and up to two shadow cars
@@ -301,10 +308,28 @@ require([
   const laps = [];          // every loaded lap, any circuit
   let trackIdx = -1;        // circuit being replayed
   let mainKey = null;       // lap whose line is speed-coloured and whose telemetry is shown
-  let tMs = 0, playing = false, rate = 1, lastFrame = null, dirty = true, colourNext = 0;
+  let tMs = 0, playing = false, rate = 1, lastFrame = null, dirty = true;
   const onTrack = () => laps.filter(l => l.track === trackIdx);
   const shown = () => onTrack().filter(l => l.visible);
   const mainLap = () => laps.find(l => l.key === mainKey);
+  const colourOf = l => (l.key === mainKey ? MAIN_COLOUR : l.colour);
+  // Lap pills. A pill names its lap by key (data-lap) or by datalogger lap id (data-lid, as the analysis text
+  // does), and paintPills() colours it from the lap's current colour, so pills follow a change of main lap.
+  const pill = (l, text) => `<span class="lp" data-lap="${esc(l.key)}">${esc(text)}</span>`;
+  const lapName = l => `S${l.session} · lap ${l.number}`;
+  function textOn(hex) { // dark text on light backgrounds, light text on dark ones
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? "#111" : "#fff";
+  }
+  function paintPills(root = document) {
+    root.querySelectorAll(".lp[data-lap], .lp[data-lid]").forEach(el => {
+      const l = el.dataset.lap ? laps.find(x => x.key === el.dataset.lap) : laps.find(x => String(x.id) === el.dataset.lid);
+      el.classList.toggle("none", !l);
+      el.title = l ? `${lapName(l)} (lap id ${l.id}), ${l.car}${l.key === mainKey ? ", main lap" : ""}` : "Not loaded";
+      if (l) { const c = colourOf(l); el.style.setProperty("--lp", c); el.style.setProperty("--lpt", textOn(c)); }
+      else { el.style.removeProperty("--lp"); el.style.removeProperty("--lpt"); }
+    });
+  }
   // A shadow car's time offset in ms: + shows it further along its lap (ahead), - behind.
   // The main lap is the reference and never offset.
   const offOf = l => (l.key === mainKey ? 0 : l.offsetMs || 0);
@@ -368,7 +393,8 @@ require([
       offTrack: L.off_track_count, counts: L.counts_for_best,
       model: isOpenWheel(L) ? "formula" : "gt",
       wheelbase: L.wheelbase_m || CAR_MODELS[isOpenWheel(L) ? "formula" : "gt"].wheelbase,
-      colour: CAR_COLOURS[colourNext++ % CAR_COLOURS.length], visible: true, match: m,
+      id: L.id, colour: CAR_COLOURS.find(c => !laps.some(x => x.colour === c)) || CAR_COLOURS[laps.length % CAR_COLOURS.length],
+      visible: true, match: m,
       offsetMs: 0, stepS: "1",
       t: pick(S.t, v => v * 1000), dist: pick(S.dist), x: pick(X), y: pick(Y), hdg,
       speed: pick(S.speed), throttle: pick(S.throttle), brake: pick(S.brake),
@@ -381,7 +407,6 @@ require([
     const AN = doc.annotations;
     let annNote = "";
     if (AN && AN.format === "gt7-lap-annotations") {
-      lap.id = L.id;
       lap.annotations = { title: AN.title || "", summary: AN.summary || "", compared: AN.compared_with || null,
                           sections: (AN.sections || []).filter(s => isFinite(s.from_m) && isFinite(s.to_m) && s.to_m > s.from_m),
                           points: (AN.points || []).filter(p => isFinite(p.dist_m)) };
@@ -391,7 +416,8 @@ require([
     if (mode === "3d") loadProfile(lap);
     if (m.ti !== trackIdx) setTrack(m.ti, lap.key);
     else { if (!mainLap()) mainKey = lap.key; redraw(); }
-    return { ok: true, text: `Session ${lap.session} lap ${lap.number} (${fmt(lap.time_ms)}): ${trackLabel(tr)}${tr.placement === "arbitrary" ? " (GT7 original, placed for display only)" : ""}.${annNote}` };
+    const rest = ` (${fmt(lap.time_ms)}): ${trackLabel(tr)}${tr.placement === "arbitrary" ? " (GT7 original, placed for display only)" : ""}.${annNote}`;
+    return { ok: true, text: `Session ${lap.session} lap ${lap.number}${rest}`, html: pill(lap, `Session ${lap.session} lap ${lap.number}`) + esc(rest) };
   }
 
   async function loadFiles(fileList) {
@@ -413,8 +439,9 @@ require([
   }
   function showStatus(r) {
     const d = document.createElement("div");
-    d.textContent = r.text; if (!r.ok) d.className = "bad";
-    $("status").appendChild(d);
+    if (r.html) d.innerHTML = r.html; else d.textContent = r.text;
+    if (!r.ok) d.className = "bad";
+    $("status").appendChild(d); paintPills(d);
   }
 
   // ---------- drawing ----------
@@ -460,7 +487,7 @@ require([
     const main = mainLap();
     shown().filter(l => l !== main).forEach(l => {
       shadowLayer.add(new Graphic({ geometry: new Polyline({ paths: [pathOf(l, 0, l.x.length - 1)], spatialReference: SR }),
-                                    symbol: { type: "simple-line", color: l.colour, width: 1.8 } }));
+                                    symbol: { type: "simple-line", color: colourOf(l), width: 1.8 } }));
     });
     if (main && main.visible) {
       vMin = Math.floor(Math.min(...main.speed) / 10) * 10; vMax = Math.ceil(Math.max(...main.speed) / 10) * 10;
@@ -496,9 +523,8 @@ require([
     // Lap list.
     $("laps").innerHTML = onTrack().map(l => `
       <div class="lap ${l.key === mainKey ? "main" : ""}" data-key="${esc(l.key)}">
-        <span class="sw" style="background:${l.colour}"></span>
-        <span class="nm">S${esc(l.session)} · lap ${esc(l.number)} · ${fmt(l.time_ms)}${l.counts === false ? " *" : ""}
-          <small>${esc(l.car)}${l.offTrack ? ` · ${esc(l.offTrack)} off-track` : ""}</small></span>
+        <span class="nm">${pill(l, lapName(l))} · ${fmt(l.time_ms)}${l.counts === false ? " *" : ""}
+          <small>${esc(l.car)} · lap id ${esc(l.id)}${l.offTrack ? ` · ${esc(l.offTrack)} off-track` : ""}</small></span>
         <button data-act="main" title="Make this the main lap" ${l.key === mainKey ? "disabled" : ""}>Main</button>
         <button data-act="vis" title="Show or hide">${l.visible ? "Hide" : "Show"}</button>
         <button data-act="del" title="Remove this lap" aria-label="Remove this lap">×</button>
@@ -512,6 +538,7 @@ require([
         </div>`}
       </div>`).join("");
     buildStats();
+    paintPills();
     onTrack().forEach(showOffset);
     updateEnd();
   }
@@ -559,7 +586,7 @@ require([
   const annOn = () => $("annot").checked;
   const nf = v => Math.round(v).toLocaleString("en-NZ");
   const lossTxt = v => isFinite(v) ? `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)} s` : "";
-  const htmlDiv = html => { const d = document.createElement("div"); d.className = "ann-pop"; d.innerHTML = html; return d; };
+  const htmlDiv = html => { const d = document.createElement("div"); d.className = "ann-pop"; d.innerHTML = html; paintPills(d); return d; };
 
   function posAt(l, d) { // position and heading on lap l at distance d along its own samples
     const i = idxAt(l.dist, d), j = Math.min(i + 1, l.dist.length - 1);
@@ -584,32 +611,39 @@ require([
     return new Extent({ xmin: x - k, ymin: y - k, xmax: x + k, ymax: y + k, spatialReference: SR });
   }
 
+  // Lap names in the analysis, as HTML pills: the annotated lap and the lap it was compared with.
+  const lidPill = id => `<span class="lp" data-lid="${esc(id)}">Lap ${esc(id)}</span>`;
   function names(l) {
     const A = l.annotations;
-    return { me: `Lap ${l.id}`, ref: A.compared && A.compared.lap_id ? `Lap ${A.compared.lap_id}` : "Reference" };
+    return { me: lidPill(l.id), ref: A.compared && A.compared.lap_id ? lidPill(A.compared.lap_id) : "Reference" };
+  }
+  // Escapes analysis text and turns "Lap 68" into a pill when 68 is the annotated lap, its reference or a loaded lap.
+  function lapText(l, t) {
+    const A = l.annotations, ids = new Set([l.id, A.compared && A.compared.lap_id, ...laps.map(x => x.id)].filter(v => v != null).map(String));
+    return esc(t ?? "").replace(/\b([Ll]ap) (\d+)\b/g, (m, w, id) => ids.has(id) ? `<span class="lp" data-lid="${id}">${w} ${id}</span>` : m);
   }
   function sectionHtml(l, s) {
     const n = names(l);
-    let h = `<p>${esc(s.commentary || "")}</p>`;
+    let h = `<p>${lapText(l, s.commentary)}</p>`;
     if (s.facts && s.facts.length)
-      h += `<table><tr><th></th><th>${esc(n.me)}</th><th>${esc(n.ref)}</th></tr>` +
-           s.facts.map(f => `<tr><th>${esc(f[0])}</th><td>${esc(f[1] ?? "")}</td><td>${esc(f[2] ?? "")}</td></tr>`).join("") + `</table>`;
-    if (s.action) h += `<p><b>Next time:</b> ${esc(s.action)}</p>`;
-    h += `<p style="color:#999;font-size:12px">${nf(s.from_m)}–${nf(s.to_m)} m into ${esc(n.me)}` +
-         `${isFinite(s.loss_s) ? ` · ${lossTxt(s.loss_s)} against ${esc(n.ref)}` : ""}</p>`;
+      h += `<table><tr><th></th><th>${n.me}</th><th>${n.ref}</th></tr>` +
+           s.facts.map(f => `<tr><th>${lapText(l, f[0])}</th><td>${lapText(l, f[1])}</td><td>${lapText(l, f[2])}</td></tr>`).join("") + `</table>`;
+    if (s.action) h += `<p><b>Next time:</b> ${lapText(l, s.action)}</p>`;
+    h += `<p style="color:#999;font-size:12px">${nf(s.from_m)}–${nf(s.to_m)} m into ${n.me}` +
+         `${isFinite(s.loss_s) ? ` · ${lossTxt(s.loss_s)} against ${n.ref}` : ""}</p>`;
     return h;
   }
   function pointHtml(l, p) {
     const s = p.section && l.annotations.sections.find(x => x.id === p.section);
-    return `<p>${esc(p.text || "")}</p><p style="color:#999;font-size:12px">${nf(p.dist_m)} m into ${esc(names(l).me)}` +
+    return `<p>${lapText(l, p.text)}</p><p style="color:#999;font-size:12px">${nf(p.dist_m)} m into ${names(l).me}` +
            `${s ? ` · part of ${esc(s.title)}` : ""}</p>`;
   }
   function summaryHtml(l) {
     const A = l.annotations, n = names(l);
     const secs = [...A.sections].sort((a, b) => (b.loss_s || 0) - (a.loss_s || 0));
-    return `<p>${esc(A.summary || "")}</p><table><tr><th>Where</th><th>Loss</th></tr>` +
-      secs.map(s => `<tr><th>${esc(s.title)}</th><td>${esc(lossTxt(s.loss_s))}</td></tr>`).join("") + `</table>` +
-      `<p style="color:#999;font-size:12px">${esc(n.me)} ${fmt(l.time_ms)}${A.compared && A.compared.time_ms ? ` against ${esc(n.ref)} ${fmt(A.compared.time_ms)}` : ""}. Pick a bookmark below to go to each section.</p>`;
+    return `<p>${lapText(l, A.summary)}</p><table><tr><th>Where</th><th>Loss</th></tr>` +
+      secs.map(s => `<tr><th>${lapText(l, s.title)}</th><td>${esc(lossTxt(s.loss_s))}</td></tr>`).join("") + `</table>` +
+      `<p style="color:#999;font-size:12px">${n.me} ${fmt(l.time_ms)}${A.compared && A.compared.time_ms ? ` against ${n.ref} ${fmt(A.compared.time_ms)}` : ""}. Pick a bookmark below to go to each section.</p>`;
   }
   function haloSym(rgb, t, on) {
     const f = 0.5 + 0.5 * Math.sin(t * 4);
@@ -673,14 +707,15 @@ require([
 
     const gap = A.compared && A.compared.time_ms ? (l.time_ms - A.compared.time_ms) / 1000 : null;
     $("marks").innerHTML =
-      `<div class="mhead"><b>${esc(n.me)} vs ${esc(n.ref)}</b><span>${secs.length} sections in lap order; #1 is the biggest loss</span></div>` +
+      `<div class="mhead"><b>${n.me} vs ${n.ref}</b><span>${secs.length} sections in lap order; #1 is the biggest loss</span></div>` +
       `<button class="mk" data-ann="__summary" style="--k:#c9a227" title="Whole-lap summary"><span class="mt">Summary</span>` +
       `<span class="ml">${gap === null ? "" : lossTxt(gap)}</span><span class="md">whole lap</span></button>` +
       secs.map(s => `<button class="mk" data-ann="${esc(s.id)}" style="--k:${kindOf(s.kind).hex}" title="${esc(s.title)} (${kindOf(s.kind).name.toLowerCase()})">` +
-        `<span class="mt">${esc(s.title)}</span><span class="ml">${esc(lossTxt(s.loss_s))}</span>` +
+        `<span class="mt">${lapText(l, s.title)}</span><span class="ml">${esc(lossTxt(s.loss_s))}</span>` +
         `<span class="md">#${rank[s.id]} · ${nf(s.from_m)}–${nf(s.to_m)} m</span></button>`).join("");
     const kinds = [...new Set([...A.sections, ...A.points].map(x => x.kind || "info"))];
     $("annLegend").innerHTML = kinds.map(k => `<span><i style="color:${kindOf(k).hex};background:${kindOf(k).hex}"></i>${esc(kindOf(k).name)}</span>`).join("");
+    paintPills($("marks"));
     annVisibility(); styleActive();
   }
   function annVisibility() {
@@ -1148,8 +1183,8 @@ require([
     const cell = (cls, html = "–") => `<div class="c ${cls}">${html}</div>`;
     const row = (label, f) => `<div class="k">${label}</div>` + cols.map(f).join("");
     grid.innerHTML =
-      `<div class="k"></div>` + cols.map(l => `<div class="hd" style="--sw:${l.colour}" title="${esc(l.car)}">` +
-        `<span>S${esc(l.session)} · L${esc(l.number)}</span>${l === main ? "<small>MAIN</small>" : ""}</div>`).join("") +
+      `<div class="k"></div>` + cols.map(l => `<div class="hd" style="--sw:${colourOf(l)}">` +
+        `${pill(l, `S${l.session} · L${l.number}`)}${l === main ? "<small>MAIN</small>" : ""}</div>`).join("") +
       row("Gap", l => cell(`gapc ${l === main ? "main" : ""}`, l === main ? "reference" : "–")) +
       row("km/h", l => cell(`big ${l === main ? "main" : ""}`)) +
       row("Gear", l => cell(`mid ${l === main ? "main" : ""}`)) +
@@ -1199,7 +1234,7 @@ require([
       if (mode === "2d") {
         l.car3857.geometry = pt;
         l.car3857.symbol = { type: "simple-marker", style: "path", path: ARROW, size: l === main ? 24 : 19, angle: s.hdg,
-                             color: l.colour, outline: { color: "black", width: 1.5 } };
+                             color: colourOf(l), outline: { color: "black", width: 1.5 } };
         return;
       }
       // Height and pitch come from the lap's smoothed terrain profile; until it has loaded, the
@@ -1210,7 +1245,7 @@ require([
       if (z === null) return;
       const pitch = window.GT7_DEBUG_PITCH !== undefined ? window.GT7_DEBUG_PITCH : s.pitch;
       poses.push({ model: l.model, k: l.wheelbase / CAR_MODELS[l.model].wheelbase, x: s.x, y: s.y, z,
-                   hdg: s.hdg, pitch, main: l === main, rgb: hexRgb(l.colour) });
+                   hdg: s.hdg, pitch, main: l === main, rgb: hexRgb(colourOf(l)) });
     });
     if (mode === "3d") { carPoses = poses; if (carNode) carNode.requestRender(); }
     if (mode === "3d" && ms && main.visible) {
@@ -1275,7 +1310,7 @@ require([
   $("reset").onclick = () => {
     setPlaying(false);
     if (mode === "3d") setMode("2d");
-    laps.length = 0; trackIdx = -1; mainKey = null; tMs = 0; colourNext = 0; carPoses = [];
+    laps.length = 0; trackIdx = -1; mainKey = null; tMs = 0; carPoses = [];
     [shadowLayer, lapLayer, eventLayer, cornerLayer, carLayer].forEach(g => { g.removeAll(); g.visible = true; });
     ["lines", "events", "labels"].forEach(id => { $(id).checked = true; });
     $("follow").checked = false;
