@@ -63,7 +63,7 @@ A line map draws the driven path of every lap from `pos_x`/`pos_z`, with close-u
     - Camera presets: drone chase, chase cam 1 m behind the car, side view (left or right) and bird's eye.
     - Dragging, scrolling or keyboard navigation moves the camera, and it keeps following from the new position.
   - It opens from disk and needs internet access for the SDK, imagery and elevation.
-- **Analysis on the track:** a lap file can carry an `annotations` block, a sibling of `lap` with `"format": "gt7-lap-annotations"`. The app then draws the analysis on that lap's path, in 2D and 3D:
+- **Analysis on the track:** a lap file can carry an `annotations` block, a sibling of `lap` with `"format": "gt7-lap-annotations"`. The app then draws the analysis on that lap's path, in 2D and 3D, once the **Analysis** checkbox is ticked (it starts off, and Reset turns it off again):
   - Each **section** (`id`, `title`, `from_m`, `to_m`, `loss_s`, `kind`, `commentary`, `facts` as `[label, this lap, reference]` rows, `action`) becomes a corridor polygon coloured by `kind` and a bookmark in the bar along the bottom.
   - A bookmark moves the replay to the section start, frames the section (in 3D, looking along the direction of travel) and opens the commentary in a popup docked under the comparison panel. The **Summary** bookmark lists every section by loss.
   - A bookmark or **Zoom to circuit** stops following the car. **Play** picks it up again with the camera preset (3D) or **Follow** setting (2D) in use before, unless you've chosen a camera since.

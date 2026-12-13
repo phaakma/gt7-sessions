@@ -204,7 +204,7 @@
   <b>Load laps to start.</b> Choose up to three gt7-datalogger lap files (<code>lap-NNN-id.json</code> or a single-lap export),
   or select them together and drop them on the map. Laps on the same circuit replay together: one <span class="lp mainc">main lap</span> (always yellow) and up to two shadow cars.
   A lap file with an analysis block (made by <code>tools/annotate_lap.py</code>), or a lap comparison file holding two laps and their analysis
-  (made by the <code>gt7-lap-compare</code> skill), also shows the analysis on the track, with bookmarks along the bottom.
+  (made by the <code>gt7-lap-compare</code> skill), also carries an analysis: tick <b>Analysis</b> to show it on the track, with bookmarks along the bottom.
   <div id="known" style="margin-top:6px;color:var(--muted)"></div>
 </div>
 <div id="drop">Drop lap files to load them</div>
@@ -294,7 +294,7 @@
       <label><input type="checkbox" id="lines" checked> Lap lines</label>
       <label><input type="checkbox" id="events" checked> Events</label>
       <label><input type="checkbox" id="labels" checked> Corners</label>
-      <label id="annLbl" class="hidden"><input type="checkbox" id="annot" checked> Analysis</label>
+      <label id="annLbl" class="hidden"><input type="checkbox" id="annot"> Analysis</label>
     </div>
     <div id="annLegend" class="hidden"></div>
     <div class="row"><button id="fit">Zoom to circuit</button></div>
@@ -498,7 +498,7 @@ require([
       lap.annotations = { title: AN.title || "", summary: AN.summary || "", compared: AN.compared_with || null,
                           sections: (AN.sections || []).filter(s => isFinite(s.from_m) && isFinite(s.to_m) && s.to_m > s.from_m),
                           points: (AN.points || []).filter(p => isFinite(p.dist_m)) };
-      annNote = ` Analysis: ${lap.annotations.sections.length} sections, ${lap.annotations.points.length} points.`;
+      annNote = ` Analysis: ${lap.annotations.sections.length} sections, ${lap.annotations.points.length} points (tick Analysis below to show it).`;
     }
     laps.push(lap);
     if (mode === "3d") loadProfile(lap);
@@ -768,7 +768,7 @@ require([
     annotAreaLayer.removeAll(); annotPts2d.removeAll(); annotPts3d.removeAll();
     annSec = {}; annPt2 = {}; annPt3 = {}; beacons = [];
     const l = annLap(), A = l && l.annotations;
-    $("annLbl").classList.toggle("hidden", !A); $("annLegend").classList.toggle("hidden", !A);
+    $("annLbl").classList.toggle("hidden", !A); $("annLegend").classList.toggle("hidden", !A || !annOn());
     $("marks").classList.toggle("hidden", !A || !annOn());
     applyPadding();
     if (!A) { $("marks").innerHTML = ""; annActive = null; return; }
@@ -831,6 +831,7 @@ require([
     const on = annOn();
     annotAreaLayer.visible = on; annotPts2d.visible = on && mode === "2d"; annotPts3d.visible = on && mode === "3d";
     const has = !!annLap();
+    $("annLegend").classList.toggle("hidden", !(has && on));
     if ($("marks").classList.contains("hidden") === (has && on)) { $("marks").classList.toggle("hidden", !(has && on)); applyPadding(); }
     dirty = true;
   }
@@ -1542,7 +1543,7 @@ require([
     $("follow").checked = false;
     $("rate").value = "1"; rate = 1;
     $("cam").value = "drone"; resumeCam = null; resumeFollow = false;
-    $("annot").checked = true; annActive = null;
+    $("annot").checked = false; annActive = null;
     if (view.popup) view.closePopup();
     $("progress").textContent = ""; $("status").innerHTML = "";
     $("laps").innerHTML = ""; $("statGrid").innerHTML = ""; $("stats").classList.add("hidden");
