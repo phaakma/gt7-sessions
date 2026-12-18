@@ -1,0 +1,372 @@
+{
+ "format": "gt7-lap-annotations",
+ "version": 1,
+ "title": "Lap 174 (1:30.794) against lap 141 (1:30.602)",
+ "summary": "Lap 174 finished 0.19 s behind lap 141. It lost 0.76 s at Westfield (braking deep into the corner in 4th with a front-right lockup), 0.92 s at Graham Hill Bend and Surtees (low minimum speed, then part throttle in a high gear) and 0.24 s at Hawthorn, but won most of it back at Clearways (0.49 s), Paddock Hill (0.38 s), Sheene (0.38 s), Druids (0.27 s) and Stirling's (0.21 s). Taking the better lap in every section adds up to about 1:28.9, an overstatement because corners interact, but a 1:29 is within reach.",
+ "compared_with": {
+  "session": 40,
+  "lap_id": 141,
+  "time_ms": 90602,
+  "note": "Your faster lap, from an earlier session (16 December 2026)"
+ },
+ "dist_basis": "All distances are metres along lap 174's own samples.dist, the same as the replay app's distance readout. Lap 141's actions are placed at the same point on track. Corner names are inferred from the Grand Prix layout's corner order and the braking zones; the replay app's track registry has no corner labels for Brands Hatch yet.",
+ "sections": [
+  {
+   "id": "paddock",
+   "title": "Paddock Hill Bend",
+   "from_m": 0,
+   "to_m": 480,
+   "kind": "brake",
+   "commentary": "Lap 174 was better: braked 11 m later (131 m against 120 m), more lightly (67% peak against 85%), stayed in 4th and carried 140.6 km/h against 136.6 km/h through the bottom of the corner. Both laps ran over the left-hand kerb at about 255–275 m. The faster minimum speed carried all the way to Druids.",
+   "facts": [
+    [
+     "Brake on",
+     "131 m",
+     "120 m"
+    ],
+    [
+     "Peak brake",
+     "67%",
+     "85%"
+    ],
+    [
+     "Min speed / gear",
+     "140.6 km/h, 4th",
+     "136.6 km/h, 3rd"
+    ],
+    [
+     "Speed at 478 m",
+     "178.3 km/h",
+     "173.2 km/h"
+    ]
+   ],
+   "action": "Keep this: brake at about 130 m, no more than 70%, stay in 4th and hold 140 km/h or more at the bottom.",
+   "loss_s": -0.38
+  },
+  {
+   "id": "druids",
+   "title": "Druids",
+   "from_m": 480,
+   "to_m": 770,
+   "kind": "line",
+   "commentary": "Lap 141 was better at the apex: off the brake by about 575 m and through at 73–76 km/h in 1st, against 62.4 km/h in 2nd on lap 174, which lost about 0.4 s between 575 m and 615 m. Lap 174 won it back on the exit: Lap 141 ran 3.5 m wide onto the kerb (inference: surface 0x2222, all four wheels on kerb) and lifted to 0% at about 655 m, while Lap 174 was flat in 3rd from 654 m. Net, lap 174 gained 0.27 s here.",
+   "facts": [
+    [
+     "Brake off",
+     "≈585 m",
+     "≈575 m"
+    ],
+    [
+     "Min speed / gear",
+     "62.4 km/h, 2nd",
+     "73.4 km/h, 1st"
+    ],
+    [
+     "Full throttle from",
+     "654 m",
+     "≈690 m"
+    ],
+    [
+     "Speed at 715 m",
+     "139.9 km/h",
+     "120.2 km/h"
+    ]
+   ],
+   "action": "Release the brake by 575 m and carry 70 km/h or more at the apex, but keep lap 174's clean exit: flat by 655 m without running onto the exit kerb.",
+   "loss_s": -0.27
+  },
+  {
+   "id": "graham",
+   "title": "Graham Hill Bend",
+   "from_m": 770,
+   "to_m": 1120,
+   "kind": "brake",
+   "commentary": "Lap 141 was better: braked at about 800 m, was off the brake by 845 m in 2nd and back on the throttle at 852 m, holding 114.7 km/h or more through the corner. Lap 174 stayed on the brake to 852 m (still 53% at 842 m) in 3rd and fell to 96.2 km/h. The slower exit cost time all the way down the Cooper Straight (121.0 against 127.1 km/h at 911 m).",
+   "facts": [
+    [
+     "Brake off",
+     "≈855 m",
+     "≈845 m"
+    ],
+    [
+     "Min speed / gear",
+     "96.2 km/h, 3rd",
+     "114.7 km/h, 2nd"
+    ],
+    [
+     "Throttle at 852 m",
+     "0%",
+     "81%"
+    ],
+    [
+     "Speed at 911 m",
+     "121.0 km/h",
+     "127.1 km/h"
+    ]
+   ],
+   "action": "Brake at 800 m, be off the brake by 845 m and keep the minimum above 110 km/h; try 2nd for the exit.",
+   "loss_s": 0.34
+  },
+  {
+   "id": "surtees",
+   "title": "Surtees and Pilgrim's Drop",
+   "from_m": 1120,
+   "to_m": 1880,
+   "kind": "throttle",
+   "commentary": "Lap 141 was better on the exit: it reached 90.3 km/h at 1,242 m in 2nd and was at 83–90% throttle from 1,252 m. Lap 174 had a similar minimum (92.6 km/h) but held 40–42% throttle in 3rd until about 1,270 m, so it reached 1,410 m at 150.4 km/h against 155.1 km/h and lost time all the way down to Hawthorn.",
+   "facts": [
+    [
+     "Min speed / gear",
+     "92.6 km/h, 3rd",
+     "90.3 km/h, 2nd"
+    ],
+    [
+     "Throttle at 1,263 m",
+     "42%",
+     "90%"
+    ],
+    [
+     "Speed at 1,293 m",
+     "101.5 km/h",
+     "112.9 km/h"
+    ],
+    [
+     "Speed at 1,410 m",
+     "150.4 km/h",
+     "155.1 km/h"
+    ]
+   ],
+   "action": "Use 2nd at Surtees and be at 80% throttle or more by 1,250 m; aim for 112 km/h by 1,295 m.",
+   "loss_s": 0.58
+  },
+  {
+   "id": "hawthorn",
+   "title": "Hawthorn Bend",
+   "from_m": 1880,
+   "to_m": 2235,
+   "kind": "brake",
+   "commentary": "Lap 141 was better: braked harder and earlier (84% peak from about 1,915 m), was off the brake by 1,992 m and rolled through at 151–160 km/h. Lap 174 braked more gently (71% peak) but for longer, to 2,012 m, and dropped to 143.5 km/h. Both laps were in 4th.",
+   "facts": [
+    [
+     "Peak brake",
+     "71%",
+     "84%"
+    ],
+    [
+     "Brake off",
+     "2,012 m",
+     "1,992 m"
+    ],
+    [
+     "Min speed",
+     "143.5 km/h",
+     "151.3 km/h"
+    ],
+    [
+     "Speed at 2,075 m",
+     "147.9 km/h",
+     "155.0 km/h"
+    ]
+   ],
+   "action": "Brake firmly (80% or more) at 1,915 m, be off the brake by 1,995 m and keep 150 km/h or more through the corner.",
+   "loss_s": 0.24
+  },
+  {
+   "id": "westfield",
+   "title": "Westfield and Dingle Dell",
+   "from_m": 2235,
+   "to_m": 2650,
+   "kind": "brake",
+   "commentary": "The biggest loss. Lap 141 was better: braked at about 2,268 m, changed down to 3rd, was off the brake by 2,337 m and at full throttle by 2,363 m, with a minimum of 127.4 km/h. Lap 174 braked 10 m later, stayed in 4th, and trailed 50–60% brake right through the corner to 2,377 m, locking the front right from 2,316 m to 2,370 m. It fell to 100.8 km/h and was still 26 km/h down at 2,446 m, a deficit that cost time all the way to Sheene.",
+   "facts": [
+    [
+     "Brake on / off",
+     "2,278 / 2,377 m",
+     "2,268 / 2,337 m"
+    ],
+    [
+     "Min speed / gear",
+     "100.8 km/h, 4th",
+     "127.4 km/h, 3rd"
+    ],
+    [
+     "Full throttle from",
+     "2,384 m",
+     "2,363 m"
+    ],
+    [
+     "Lockups",
+     "1 (front right)",
+     "0"
+    ]
+   ],
+   "action": "Brake at 2,270 m, change to 3rd, be off the brake by 2,340 m and keep the minimum above 125 km/h.",
+   "loss_s": 0.76
+  },
+  {
+   "id": "sheene",
+   "title": "Sheene Curve",
+   "from_m": 2650,
+   "to_m": 2905,
+   "kind": "line",
+   "commentary": "Lap 174 was better: braked more lightly (48% peak against 64%) and released by 2,733 m, carrying 138.7 km/h against 128.4 km/h. It ran over the inside: two wheels read surface 4 at about 2,733 m (inference: two wheels off the tarmac) with three kerb strikes, so this is on the limit. Lap 141 also lifted to 22% at about 2,800 m, which lap 174 did not, and lap 174 was 11 km/h faster at 2,894 m.",
+   "facts": [
+    [
+     "Peak brake",
+     "48%",
+     "64%"
+    ],
+    [
+     "Min speed",
+     "138.7 km/h",
+     "128.4 km/h"
+    ],
+    [
+     "Surface",
+     "0x4242 at 2,733 m",
+     "road"
+    ],
+    [
+     "Speed at 2,894 m",
+     "172.9 km/h",
+     "161.7 km/h"
+    ]
+   ],
+   "action": "Keep the lighter brake and 138 km/h minimum, but turn in a metre later so all four wheels stay on the tarmac.",
+   "loss_s": -0.38
+  },
+  {
+   "id": "stirlings",
+   "title": "Stirling's",
+   "from_m": 2905,
+   "to_m": 3335,
+   "kind": "info",
+   "commentary": "Lap 174 was better, mostly thanks to the 11 km/h extra it brought from Sheene: it braked at about 2,910 m with 84% peak, held 109.3 km/h in 3rd against 104.2 km/h in 2nd and was at full throttle by 2,983 m, against 2,980 m on lap 141. The higher minimum also carried down the straight to Clearways.",
+   "facts": [
+    [
+     "Brake on",
+     "≈2,910 m",
+     "≈2,918 m"
+    ],
+    [
+     "Min speed / gear",
+     "109.3 km/h, 3rd",
+     "104.2 km/h, 2nd"
+    ],
+    [
+     "Full throttle from",
+     "2,983 m",
+     "2,980 m"
+    ]
+   ],
+   "action": "Keep it: brake at 2,910 m and hold 108 km/h or more in 3rd.",
+   "loss_s": -0.21
+  },
+  {
+   "id": "clearways",
+   "title": "Clearways and Clark Curve",
+   "from_m": 3335,
+   "to_m": 3886,
+   "kind": "brake",
+   "commentary": "Lap 174 was better: braked hard (89% peak) and short, was off the brake by 3,434 m and at full throttle from 3,437 m with a minimum of 113.5 km/h in 4th. Lap 141 braked lightly (55–64%) but for much longer, to 3,464 m, fell to 103.6 km/h in 3rd and reached full throttle 28 m later. Lap 174 lost 0.12 s under braking and won 0.61 s back to the line.",
+   "facts": [
+    [
+     "Peak brake",
+     "89%",
+     "64%"
+    ],
+    [
+     "Brake off",
+     "3,434 m",
+     "3,464 m"
+    ],
+    [
+     "Min speed / gear",
+     "113.5 km/h, 4th",
+     "103.6 km/h, 3rd"
+    ],
+    [
+     "Full throttle from",
+     "3,437 m",
+     "3,465 m"
+    ]
+   ],
+   "action": "Keep it: brake hard at 3,344 m, off the brake by 3,435 m and full throttle straight after, 113 km/h or more at the apex.",
+   "loss_s": -0.49
+  }
+ ],
+ "points": [
+  {
+   "id": "p-paddock-brake",
+   "section": "paddock",
+   "dist_m": 131,
+   "kind": "brake",
+   "title": "Later, lighter brake",
+   "text": "Lap 174 braked at 131 m with 67% peak; lap 141 braked at 120 m with 85%. Lap 174 carried 4 km/h more through the corner."
+  },
+  {
+   "id": "p-druids-apex",
+   "section": "druids",
+   "dist_m": 593,
+   "kind": "line",
+   "title": "Druids apex: 62 against 76",
+   "text": "Lap 174 was 3.8 m off lap 141's line at 62.4 km/h in 2nd; lap 141 was at 76.0 km/h in 1st."
+  },
+  {
+   "id": "p-druids-lift",
+   "section": "druids",
+   "dist_m": 655,
+   "kind": "throttle",
+   "title": "Lap 141 lifts on exit",
+   "text": "Lap 141 ran 3.5 m wide and lifted to 0% here; lap 174 was already flat in 3rd at 106 km/h."
+  },
+  {
+   "id": "p-graham-brake",
+   "section": "graham",
+   "dist_m": 842,
+   "kind": "brake",
+   "title": "Still braking at 53%",
+   "text": "Lap 174 was still on 53% brake in 3rd; lap 141 was on 22% throttle in 2nd at 114.7 km/h."
+  },
+  {
+   "id": "p-surtees-throttle",
+   "section": "surtees",
+   "dist_m": 1263,
+   "kind": "throttle",
+   "title": "Part throttle in 3rd",
+   "text": "Lap 174 held 42% throttle at 91.9 km/h in 3rd; lap 141 was at 90% in 2nd and already 10 km/h faster."
+  },
+  {
+   "id": "p-westfield-lock",
+   "section": "westfield",
+   "dist_m": 2316,
+   "kind": "brake",
+   "title": "Front-right lockup in 4th",
+   "text": "Lap 174 locked the front right from 2,316 m to 2,370 m while trailing 50–60% brake in 4th."
+  },
+  {
+   "id": "p-westfield-throttle",
+   "section": "westfield",
+   "dist_m": 2363,
+   "kind": "throttle",
+   "title": "Lap 141 at full throttle",
+   "text": "Lap 141 was at full throttle here at 130.3 km/h; lap 174 was still on 53% brake at 111.7 km/h."
+  },
+  {
+   "id": "p-sheene-off",
+   "section": "sheene",
+   "dist_m": 2733,
+   "kind": "incident",
+   "title": "Two wheels off at Sheene",
+   "text": "Surface code 0x4242 (inference: two wheels off the tarmac, two on the kerb). No speed lost, but it is on the limit."
+  },
+  {
+   "id": "p-clearways-throttle",
+   "section": "clearways",
+   "dist_m": 3437,
+   "kind": "throttle",
+   "title": "Full throttle 28 m earlier",
+   "text": "Lap 174 was at full throttle from 3,437 m in 4th; lap 141 was still on 55% brake and reached full throttle at 3,465 m."
+  }
+ ]
+}
