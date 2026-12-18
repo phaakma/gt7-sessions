@@ -13,6 +13,10 @@ Usage:
       python -I tools/geo_fit.py <lap.json> <osm.json> <osm_way_id> <track_name> <utm_epsg> \
       [--analysis analysis.json] [--layout "Full Course"]
 
+<osm_way_id> is one closed way, or a comma-separated list of ways in driving order that join
+end to end into the loop (OSM often splits a circuit into named segments). Each way is reversed
+if needed to join the previous one.
+
 Example (Gilles-Villeneuve, UTM 18N):
   ... tools/geo_fit.py raw/Gilles-Villeneuve_SF19/gt7-lap-22.json tools/ref/gilles-villeneuve_osm.json 136717490 \
       "Circuit Gilles-Villeneuve" 32618 --analysis raw/Gilles-Villeneuve_SF19/gt7-session-6-analysis.json
@@ -65,9 +69,25 @@ def main(argv):
     gt = np.column_stack([S["pos_x"], S["pos_z"]])
 
     osm = json.load(open(osm_path, encoding="utf-8"))
-    way = next(e for e in osm["elements"] if e["id"] == int(way_id))
+    ways = {e["id"]: e for e in osm["elements"] if e["type"] == "way"}
+    way_ids = [int(w) for w in way_id.split(",")]
+    pts = []
+    for n, wid in enumerate(way_ids):
+        g = [(p["lon"], p["lat"]) for p in ways[wid]["geometry"]]
+        if pts:
+            if np.hypot(*np.subtract(g[-1], pts[-1])) < np.hypot(*np.subtract(g[0], pts[-1])):
+                g = g[::-1]
+            if np.hypot(*np.subtract(g[0], pts[-1])) > 1e-6:
+                sys.exit(f"way {wid} does not join way {way_ids[n - 1]}")
+            g = g[1:]
+        elif len(way_ids) > 1:
+            nxt = [(p["lon"], p["lat"]) for p in ways[way_ids[1]]["geometry"]]
+            if min(np.hypot(*np.subtract(g[0], q)) for q in (nxt[0], nxt[-1])) < \
+                    min(np.hypot(*np.subtract(g[-1], q)) for q in (nxt[0], nxt[-1])):
+                g = g[::-1]
+        pts += g
     to_utm = Transformer.from_crs(4326, epsg, always_xy=True)
-    ox, oy = to_utm.transform([g["lon"] for g in way["geometry"]], [g["lat"] for g in way["geometry"]])
+    ox, oy = to_utm.transform([q[0] for q in pts], [q[1] for q in pts])
     ref = np.column_stack([ox, oy])
     if np.allclose(ref[0], ref[-1]):
         ref = ref[:-1]
@@ -101,7 +121,7 @@ def main(argv):
         c, R, t = umeyama(g, dense[i])
     d, _ = tree.query(g @ (c * R).T + t)
     rot = float(np.degrees(np.arctan2(R[1, 0], R[0, 0])))
-    fit = {"lap_file": os.path.basename(lap_path), "osm_way": int(way_id),
+    fit = {"lap_file": os.path.basename(lap_path), "osm_way": way_ids[0] if len(way_ids) == 1 else way_ids,
            "rms_m": round(float(np.sqrt((d ** 2).mean())), 2),
            "p95_m": round(float(np.percentile(d, 95)), 2), "max_m": round(float(d.max()), 2)}
     print(f"ICP: scale={c:.4f} rotation={rot:.2f} deg  distance to centreline: "
